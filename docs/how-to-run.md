@@ -1,0 +1,56 @@
+# How to run TriageHawk
+
+You need Python 3.10 or newer. No other packages.
+
+1. Install from PyPI:
+   ```
+   pip install triagehawk
+   ```
+2. Try it on made-up data:
+   ```
+   triagehawk demo
+   ```
+   Open `triagehawk-demo/report/dashboard.html` in any browser. It works with no internet.
+3. Start your own folder:
+   ```
+   triagehawk init my-requests
+   ```
+   This writes `requests.csv`, `rules.json` and `ai.json` to fill in. Existing files are kept.
+4. Put your requests in `requests.csv`. Only a `text` column is required. Useful extras:
+   `id, source, customer, value, date, effort, product`.
+5. Run it:
+   ```
+   triagehawk run my-requests/requests.csv --rules my-requests/rules.json
+   ```
+   You get `dashboard.html`, `report.html`, `triage.json` and `triage.csv` in `triagehawk-report/`.
+
+## What each file is for
+
+| File | Who reads it |
+|---|---|
+| dashboard.html | The planning meeting: what to build, the KPI to track, hidden demand, hours saved |
+| report.html | Whoever checks every request and why it got its priority |
+| triage.json | Scripts and other tools (has a `discovery` section) |
+| triage.csv | Excel or Google Sheets |
+
+## Optional: AI help for unclear requests
+
+Edit `ai.json` (a local Ollama model by default), then add `--ai my-requests/ai.json`.
+Only unclear requests go to the model, personal details are masked first, and anything that
+looks like an attack is held for a person. The AI never sets a priority.
+
+Exit codes: 0 done, 2 done with security flags, 4 setup error.
+
+## Keep a history and see trends
+
+History is a TriageHawk Pro feature. Start the free 14-day trial on the TriageHawk site, install
+the key with `triagehawk license install KEY`, then add `--history` to every weekly run:
+
+```
+triagehawk run requests.csv --history triage.duckdb
+triagehawk history triage.duckdb --by month
+```
+
+Open `history.html`. The first chart shows how many asks landed in each decision zone per period,
+so you can see whether "Do first" work is growing or shrinking. Use a `.db` name if DuckDB isn't
+installed (`pip install duckdb` adds it); it works the same with Python's sqlite3.

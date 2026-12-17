@@ -1,0 +1,140 @@
+"""Lego block 1, intake: read customer requests from CSV, JSON or JSONL.
+
+Columns (only the text is required):
+  id        your id for the request (made up as r1, r2 ... when missing)
+  source    where it came from: mail, linkedin, call, chat, form ...
+  customer  who asked (a name or company)
+  text      the request itself (also read from: request, message, body, description)
+  value     what the customer is worth to you, a number (yearly revenue) or a tier
+            (free, pro, team, enterprise). Optional; raises impact.
+  effort    your own size for the work: S, M, L or 1-8. Optional; overrides the guess.
+  product   which Hawk it is for, if you already know. Optional; overrides the guess.
+  date      when it came in. Optional; used for the weekly trend and stale requests.
+  votes     upvotes from a feedback board (also read from: upvotes). Optional; raises reach.
+  at_risk   yes when this customer may leave (also: churn_risk). Optional; raises impact.
+  decision  your own call, e.g. build, later, no. Optional; shown, never changed.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+from dataclasses import asdict, dataclass, field
+
+MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_TEXT = 5000
+TEXT_KEYS = ("text", "request", "message", "body", "description")
+
+
+class IntakeError(Exception):
+    pass
+
+
+@dataclass
+class Request:
+    id: str
+    text: str
+    source: str = ""
+    customer: str = ""
+    value: str = ""
+    effort: str = ""
+    product: str = ""
+    date: str = ""
+    votes: int = 0
+    at_risk: bool = False
+    decision: str = ""
+    truncated: bool = False
+    extra: dict = field(default_factory=dict)
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def _norm_keys(row: dict) -> dict:
+    return {str(k).strip().lower(): ("" if v is None else v) for k, v in row.items() if k is not None}
+
+
+def _from_row(row: dict, n: int) -> Request | None:
+    row = _norm_keys(row)
+    text = next((str(row[k]) for k in TEXT_KEYS if str(row.get(k, "")).strip()), "").strip()
+    if not text:
+        return None
+    truncated = len(text) > MAX_TEXT
+    known = {"id", "source", "customer", "value", "effort", "product", "date", "votes", "upvotes",
+             "at_risk", "at risk", "churn_risk", "decision", *TEXT_KEYS}
+    votes_raw = str(row.get("votes", row.get("upvotes", ""))).strip()
+    try:
+        votes = max(0, min(1_000_000, int(float(votes_raw)))) if votes_raw else 0
+    except ValueError:
+        votes = 0
+    risk_raw = str(row.get("at_risk", row.get("at risk", row.get("churn_risk", "")))).strip().lower()
+    return Request(
+        id=str(row.get("id", "")).strip() or f"r{n}",
+        text=text[:MAX_TEXT],
+        source=str(row.get("source", "")).strip()[:40],
+        customer=str(row.get("customer", "")).strip()[:120],
+        value=str(row.get("value", "")).strip()[:40],
+        effort=str(row.get("effort", "")).strip()[:10],
+        product=str(row.get("product", "")).strip()[:40],
+        date=str(row.get("date", "")).strip()[:40],
+        votes=votes,
+        at_risk=risk_raw in ("yes", "y", "true", "1", "high"),
+        decision=str(row.get("decision", "")).strip()[:40],
+        truncated=truncated,
+        extra={k: str(v)[:200] for k, v in row.items() if k not in known},
+    )
+
+
+def parse(text: str, fmt: str) -> list[Request]:
+    rows: list[dict]
+    if fmt == "csv":
+        rows = list(csv.DictReader(io.StringIO(text)))
+    elif fmt == "json":
+        try:
+            data = json.loads(text)
+        except ValueError as e:
+            raise IntakeError(f"not valid JSON: {e}") from None
+        if isinstance(data, dict):
+            data = data.get("requests", [])
+        if not isinstance(data, list):
+            raise IntakeError("JSON must be a list of requests, or {\"requests\": [...]}")
+        rows = [r for r in data if isinstance(r, dict)]
+    elif fmt == "jsonl":
+        rows = []
+        for i, line in enumerate(text.splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                raise IntakeError(f"line {i} is not valid JSON") from None
+            if isinstance(obj, dict):
+                rows.append(obj)
+    else:
+        raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
+    out, seen = [], set()
+    for n, row in enumerate(rows, 1):
+        req = _from_row(row, n)
+        if req is None:
+            continue
+        base, k = req.id, 2
+        while req.id in seen:  # keep ids unique so reports never mix two requests
+            req.id, k = f"{base}-{k}", k + 1
+        seen.add(req.id)
+        out.append(req)
+    return out
+
+
+def load(path: str) -> list[Request]:
+    if not os.path.isfile(path):
+        raise IntakeError(f"file not found: {path}")
+    if os.path.getsize(path) > MAX_FILE_BYTES:
+        raise IntakeError("file is larger than 20 MB; split it")
+    ext = os.path.splitext(path)[1].lower().lstrip(".")
+    with open(path, encoding="utf-8-sig") as f:
+        text = f.read()
+    reqs = parse(text, {"ndjson": "jsonl"}.get(ext, ext))
+    if not reqs:
+        raise IntakeError("no requests with text found")
+    return reqs

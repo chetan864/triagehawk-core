@@ -1,0 +1,10 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+triagehawk-report/
+triagehawk-demo/
+.venv/
+.pytest_cache/
+real-test/
+*.key
