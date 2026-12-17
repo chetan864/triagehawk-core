@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import __version__, assist, plugins, providers, rules as rules_mod
+from . import __version__, alerts, ask as ask_mod, assist, plugins, providers, regions, rules as rules_mod
 from .demo import write_research_sample, write_sample
 from .packs import PACKS
 from .intake import IntakeError, load as load_requests
@@ -27,10 +27,38 @@ AI_TEMPLATE = {
 }
 
 
-def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None):
-    rules = rules_mod.load(rules_path, pack)
+def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None, region=None,
+         dry_run=False, alert=None, alert_kind=None, alert_top=3, alert_text=False, since=None, audit=None,
+         key=None):
+    rules = rules_mod.load(rules_path, pack, region)
     reqs = load_requests(path)
     items = triage_all(reqs, rules)
+    out = out or os.path.join(os.path.dirname(os.path.abspath(path)), "triagehawk-report")
+    alert_url = alerts.check_url(alert) if alert else None   # a bad address stops the run before anything is written
+    if alert_url:
+        alerts.kind_of(alert_url, alert_kind)
+    pro = plugins.load_pro() if (store or audit or key is not None) else None
+    data_key, key_note = None, ""
+    if key is not None or (store or "").endswith(".enc"):
+        if pro is None or not hasattr(pro, "data_key"):
+            key_note = (f"--key needs TriageHawk Pro ({plugins.PLANNED_PRO['key']}). {plugins.TRIAL_NOTE} "
+                        "Names were still replaced by stand-ins and request text hidden.")
+        else:
+            try:
+                data_key = pro.data_key(key)       # read from the file or TRIAGEHAWK_DATA_KEY; never written out
+            except Exception as e:
+                print(f"triagehawk: {e} Nothing was written.", file=sys.stderr)
+                return 4
+    since = since or os.path.join(out, "triage.json")
+    previous = alerts.load_previous(since)                   # read before this run overwrites it
+    if dry_run:
+        if data_key is not None:
+            print(f"Data key:  checked. A real run would seal names and text in {os.path.join(out, 'protected.enc')}"
+                  + (f" and encrypt {store}" if (store or '').endswith('.enc') else ""))
+        elif key_note:
+            print(f"triagehawk: {key_note}", file=sys.stderr)
+        return _dry_run(path, items, rules, out, ai_path, top, store, audit, alert_url, alert_kind, pro, previous,
+                        alert_top, show_pii)
     ai_used = 0
     if ai_path:
         provider, cfg = providers.load(ai_path)
@@ -38,23 +66,65 @@ def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None):
         for t in items:
             score(t, rules)
         rank(items)
-    out = out or os.path.join(os.path.dirname(os.path.abspath(path)), "triagehawk-report")
-    paths = write(out, items, {"input": os.path.basename(path), "ai": bool(ai_path), "ai_used": ai_used},
-                  show_pii=show_pii, rules=rules)
+    holder = {}
+    originals = ({str(t.id): {"customer": t.customer, "text": t.text} for t in items}
+                 if data_key is not None else None)   # captured before the report masks them
+
+    def changes(masked_items):
+        holder["c"] = alerts.compare(masked_items, previous, alert_top, since if previous else "")
+        return {"changes": holder["c"]}
+
+    paths = write(out, items, {"input": os.path.basename(path), "ai": bool(ai_path), "ai_used": ai_used,
+                               "region_why": rules.get("region_why", "")},
+                  show_pii=show_pii, rules=rules, extra=changes,
+                  salt=pro.key_salt(data_key) if data_key is not None else None)
+    change = holder["c"]
+    sealed = None
+    if data_key is not None:
+        sealed = pro.seal_report(out, originals, data_key)
+    with open(os.path.join(out, "alerts.json"), "w", encoding="utf-8") as f:
+        json.dump(change, f, indent=2, ensure_ascii=False)
     print(text_summary(items, top))
+    print(f"\nSince last run: {change['sentence']}")
     code = 2 if any(t.security for t in items) else 0
+    if sealed:
+        print(f"Sealed:    real names and request text in {sealed} (read them with  triagehawk reveal {out} --key ...)")
+    if key_note:
+        print(f"\ntriagehawk: {key_note}", file=sys.stderr)
+        code = 4
+    if alert_url:
+        from .triage import summary
+        try:
+            sent = alerts.send(alert_url, alerts.facts(change, summary(items), os.path.basename(path), alert_text,
+                                                       rules.get("region")), alert_kind)
+            print(f"Alert:     sent to {alerts.host_of(alert_url)} ({sent})")
+        except alerts.AlertError as e:
+            print(f"triagehawk: {e} The report was still written.", file=sys.stderr)
     if store:
-        pro = plugins.load_pro()
         if pro is None or not hasattr(pro, "record_history"):
             print(f"\ntriagehawk: --history needs TriageHawk Pro ({plugins.PLANNED_PRO['history']}). "
                   f"{plugins.TRIAL_NOTE} The report above was still written.", file=sys.stderr)
             code = 4
         else:
             try:
-                h = pro.record_history(store, items, os.path.basename(path))
+                h = (pro.record_history(store, items, os.path.basename(path), data_key) if data_key is not None
+                     else pro.record_history(store, items, os.path.basename(path)))
                 print(f"\nHistory:   {h['written']} request(s) saved to {store} ({h['engine']}, {h['total']} "
                       f"in all). See trends with  triagehawk history {store}")
             except Exception as e:  # licence or store problems: the report is already written
+                print(f"\ntriagehawk: {e} The report above was still written.", file=sys.stderr)
+                code = 4
+    if audit:
+        if pro is None or not hasattr(pro, "record_audit"):
+            print(f"\ntriagehawk: --audit needs TriageHawk Pro ({plugins.PLANNED_PRO['audit']}). "
+                  f"{plugins.TRIAL_NOTE} The report above was still written.", file=sys.stderr)
+            code = 4
+        else:
+            try:
+                a = pro.record_audit(audit, items, path, rules, ai_used)
+                print(f"\nAudit:     {a['written']} decision(s) added to {audit} ({a['total']} records, chain checked). "
+                      f"Check it any time with  triagehawk audit verify {audit}")
+            except Exception as e:
                 print(f"\ntriagehawk: {e} The report above was still written.", file=sys.stderr)
                 code = 4
     if ai_path:
@@ -62,6 +132,32 @@ def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None):
     print(f"\nDashboard: {paths['dashboard']}\nReport:    {paths['html']}\nData:      {paths['json']}\n"
           f"           {paths['csv']}")
     return code
+
+
+def _dry_run(path, items, rules, out, ai_path, top, store, audit, alert_url, alert_kind, pro, previous, alert_top,
+             show_pii):
+    """Triage and say what a real run would do; write nothing, send nothing, call no AI."""
+    from .report import prepare
+    print(text_summary(items, top))
+    print("\nDry run: nothing was written, sent or asked of an AI.")
+    print(f"Region:    {rules.get('region')} ({rules.get('region_why', 'default')})")
+    print(f"Would write {os.path.join(out, '')}: triage.json, triage.csv, report.html, dashboard.html, alerts.json")
+    prepare(items, {"input": os.path.basename(path)}, show_pii, rules)    # masks, in memory only
+    change = alerts.compare(items, previous, alert_top)
+    print(f"Since last run: {change['sentence']}")
+    if alert_url:
+        print(f"Would send an alert to {alerts.host_of(alert_url)} ({alerts.kind_of(alert_url, alert_kind)})"
+              + ("" if change["new"] else ", saying nothing new reached the top"))
+    if ai_path:
+        provider, cfg = providers.load(ai_path)             # checks the AI settings without calling the model
+        unclear = sum(1 for t in items if t.confidence == "low" and not t.security)
+        print(f"Would ask the AI ({cfg.get('provider')}) about up to {min(unclear, int(cfg.get('max_requests', 50)))} "
+              f"unclear request(s); flagged requests never go to it")
+    for flag, name in ((store, "history"), (audit, "audit")):
+        if flag:
+            ok = pro is not None and hasattr(pro, "record_" + name)
+            print(f"Would add this run to {flag} ({name})" + ("" if ok else f": needs TriageHawk Pro. {plugins.TRIAL_NOTE}"))
+    return 2 if any(t.security for t in items) else 0
 
 
 def main(argv=None) -> int:
@@ -80,17 +176,35 @@ def main(argv=None) -> int:
     r.add_argument("--show-pii", action="store_true", help="keep emails, phones and IDs in the report")
     r.add_argument("--top", type=int, default=10, help="how many to print (default 10)")
     r.add_argument("--history", metavar="STORE", help="(Pro) also save this run to a history store (.duckdb or .db)")
+    r.add_argument("--audit", metavar="LOG", help="(Pro) add every decision to a tamper-evident audit log (.jsonl)")
+    r.add_argument("--region", choices=regions.CHOICES, type=str.upper,
+                   help="country for ID masking, money, dates and regulators (default GLOBAL, or AUTO)")
+    r.add_argument("--dry-run", action="store_true", help="triage and say what would happen; write and send nothing")
+    r.add_argument("--alert", metavar="URL", help="post new top asks to Slack, Teams or a JSON webhook (https)")
+    r.add_argument("--alert-kind", choices=["slack", "teams", "json"], help="message format (default: from the address)")
+    r.add_argument("--alert-top", type=int, default=3, metavar="N", help="watch the top N asks (default 3)")
+    r.add_argument("--alert-text", action="store_true", help="put each new ask's masked one-line problem in the alert")
+    r.add_argument("--since", metavar="triage.json", help="compare with this earlier report (default: the one in --out)")
+    r.add_argument("--key", metavar="KEYFILE", help="(Pro) your own data key: keyed stand-ins, sealed names and text, "
+                                                    "and encrypted history for a store ending .enc")
 
     d = sub.add_parser("demo", help="run on made-up sample requests")
     d.add_argument("--out", default="triagehawk-demo")
     d.add_argument("--small", action="store_true", help="only the 12 basic sample requests")
     d.add_argument("--pack", choices=sorted(PACKS), help="demo a pack, e.g. research (labs, STEM)")
+    d.add_argument("--region", choices=regions.CHOICES, type=str.upper, help="country rules for the demo")
+
+    q = sub.add_parser("ask", help="ask a question about a report, answered by rules from the report (offline)")
+    q.add_argument("question")
+    q.add_argument("report", nargs="?", default="triagehawk-report", help="report folder or triage.json")
+    q.add_argument("--json", action="store_true", help="print the answer as JSON")
 
     i = sub.add_parser("init", help="write a sample requests.csv, rules.json and ai.json to fill in")
     i.add_argument("folder", nargs="?", default=".")
 
     rl = sub.add_parser("rules", help="print the default rules as JSON")
     rl.add_argument("--pack", choices=sorted(PACKS), help="print the rules with a pack on top")
+    rl.add_argument("--region", choices=regions.CHOICES, type=str.upper, help="print the rules for a country")
 
     pro = plugins.load_pro()
     if pro is not None and hasattr(pro, "register"):
@@ -103,7 +217,9 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == "run":
-            return _run(a.file, a.rules, a.out, a.ai, a.show_pii, a.top, a.pack, a.history)
+            return _run(a.file, a.rules, a.out, a.ai, a.show_pii, a.top, a.pack, a.history, a.region, a.dry_run,
+                        a.alert, a.alert_kind, max(1, a.alert_top), a.alert_text, a.since, a.audit,
+                        a.key)
         if hasattr(a, "pro_func"):
             return a.pro_func(a)
         if a.cmd == "demo":
@@ -111,7 +227,11 @@ def main(argv=None) -> int:
                 path = write_research_sample(os.path.join(a.out, "requests.csv"))
             else:
                 path = write_sample(os.path.join(a.out, "requests.csv"), more=not a.small)
-            return _run(path, None, os.path.join(a.out, "report"), None, False, 10, a.pack)
+            return _run(path, None, os.path.join(a.out, "report"), None, False, 10, a.pack, region=a.region)
+        if a.cmd == "ask":
+            ans = ask_mod.answer(ask_mod.load(a.report), a.question)
+            print(json.dumps(ans, indent=2, ensure_ascii=False) if a.json else ans["text"])
+            return 0
         if a.cmd == "init":
             os.makedirs(a.folder, exist_ok=True)
             made = []
@@ -131,7 +251,7 @@ def main(argv=None) -> int:
             print("Next: put your requests in requests.csv, then run  triagehawk run requests.csv")
             return 0
         if a.cmd == "rules":
-            print(json.dumps(rules_mod.load(None, a.pack), indent=2))
+            print(json.dumps(rules_mod.load(None, a.pack, a.region), indent=2, ensure_ascii=False))
             return 0
         if a.cmd in plugins.PLANNED_PRO:
             if a.cmd in plugins.PRO_NOW:
@@ -141,6 +261,6 @@ def main(argv=None) -> int:
             return 4
         p.print_help()
         return 0
-    except (IntakeError, rules_mod.RulesError, providers.ProviderError) as e:
+    except (IntakeError, rules_mod.RulesError, providers.ProviderError, alerts.AlertError, ask_mod.AskError) as e:
         print(f"triagehawk: {e}", file=sys.stderr)
         return 4

@@ -46,6 +46,8 @@ class Request:
     decision: str = ""
     truncated: bool = False
     extra: dict = field(default_factory=dict)
+    row: int = 0          # its place among the requests read (1 = first)
+    line: int = 0         # the line in the file where it ends (CSV and JSONL), 0 when not known
 
     def to_dict(self):
         return asdict(self)
@@ -88,8 +90,13 @@ def _from_row(row: dict, n: int) -> Request | None:
 
 def parse(text: str, fmt: str) -> list[Request]:
     rows: list[dict]
+    lines: list[int] = []
     if fmt == "csv":
-        rows = list(csv.DictReader(io.StringIO(text)))
+        reader = csv.DictReader(io.StringIO(text))
+        rows = []
+        for r in reader:
+            rows.append(r)
+            lines.append(reader.line_num)
     elif fmt == "json":
         try:
             data = json.loads(text)
@@ -111,6 +118,7 @@ def parse(text: str, fmt: str) -> list[Request]:
                 raise IntakeError(f"line {i} is not valid JSON") from None
             if isinstance(obj, dict):
                 rows.append(obj)
+                lines.append(i)
     else:
         raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
     out, seen = [], set()
@@ -122,6 +130,8 @@ def parse(text: str, fmt: str) -> list[Request]:
         while req.id in seen:  # keep ids unique so reports never mix two requests
             req.id, k = f"{base}-{k}", k + 1
         seen.add(req.id)
+        req.row = len(out) + 1
+        req.line = lines[n - 1] if n - 1 < len(lines) else 0
         out.append(req)
     return out
 

@@ -184,11 +184,27 @@ def with_pack(base: dict, name: str | None) -> dict:
     return out
 
 
-def load(path: str | None = None, pack: str | None = None) -> dict:
-    """Defaults, then a pack (if any), then your rules.json merged on top.
-    A rules.json may name its pack as "pack": "research"."""
+def with_region(rules: dict, region=None) -> dict:
+    """Set the region (from the command line, else rules.json's "region", else GLOBAL) and add its
+    regulators' names to the compliance kind, so "our DPDP audit" is a compliance need."""
+    from . import regions
+    try:
+        r, why = regions.resolve(region if region else rules.get("region"))
+    except regions.RegionError as e:
+        raise RulesError(str(e)) from None
+    rules["region"], rules["region_why"] = r.code, why
+    comp = rules.get("kinds", {}).get("compliance")
+    if isinstance(comp, dict):
+        have = comp.setdefault("phrases", [])
+        have += [p for p in regions.regulation(r) if p not in have]
+    return rules
+
+
+def load(path: str | None = None, pack: str | None = None, region: str | None = None) -> dict:
+    """Defaults, then a pack (if any), then your rules.json merged on top, then the region.
+    A rules.json may name its pack as "pack": "research" and its region as "region": "IN"."""
     if not path:
-        return _check(with_pack(copy.deepcopy(DEFAULT_RULES), pack))
+        return _check(with_region(with_pack(copy.deepcopy(DEFAULT_RULES), pack), region))
     if not os.path.isfile(path):
         raise RulesError(f"rules file not found: {path}")
     try:
@@ -201,7 +217,7 @@ def load(path: str | None = None, pack: str | None = None) -> dict:
     base = with_pack(copy.deepcopy(DEFAULT_RULES), pack or over.get("pack"))
     if "products" in over and base.get("pack"):
         base["products"] = {}  # your own products replace the pack's, as the pack's replace the Hawks
-    return _check(_merge(base, over))
+    return _check(with_region(_merge(base, over), region))
 
 
 _CACHE: dict[str, re.Pattern] = {}

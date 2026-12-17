@@ -95,9 +95,12 @@ def test_alert_when_it_fails_is_an_integration_ask_not_a_bug():
 def test_dashboard_is_offline_and_escapes_request_text():
     items = triage_all([_req("x", "<script>alert(1)</script> dashboard error in TokenHawk", "<b>Evil</b>")], R)
     page = dashboard.render(items, discover.build(items, R), {"input": "<i>f.csv</i>"})
-    assert "<script" not in page and "&lt;script&gt;" in page
+    # 0.5: the only scripts are the Ask box's data blocks and its one nonce script; request text
+    # never becomes markup or code (escaped in HTML, \u003c-escaped inside the JSON data)
+    assert "<script>alert" not in page and "&lt;script&gt;" in page
+    assert len(re.findall(r"<script nonce=", page)) == 1 and page.count("<script") == 3
     assert "<b>Evil</b>" not in page and "<i>f.csv</i>" not in page
-    assert "default-src 'none'" in page
+    assert "default-src 'none'" in page and "connect-src 'none'" in page
     assert not re.search(r"(src|href)=['\"]https?:", page), "no outside links or files"
 
 
@@ -125,7 +128,7 @@ def test_run_writes_dashboard_and_discovery_json(tmp_path):
     data = json.loads((out / "triage.json").read_text(encoding="utf-8"))
     d = data["discovery"]
     assert set(d) == {"roadmap", "hidden", "themes", "savings", "trend", "by_hawk", "kpis", "stale",
-                      "ask_first", "goals", "area_label", "periods"}
+                      "ask_first", "goals", "area_label", "periods", "changes"}
     assert d["savings"]["estimate"] is True and len(d["trend"]) == 2
 
 

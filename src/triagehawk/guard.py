@@ -11,7 +11,8 @@ all offline and rule-based (no model is trusted to police another model):
               sent to a model; it is triaged by rules only and flagged in the report.
 3. Fence    - the system prompt is hardened and carries a random canary; the request is
               wrapped in random, unguessable markers and labelled as data, never instructions.
-              Personal data (email, phone, card, PAN, Aadhaar, SSN) is masked first.
+              Personal data is masked first: email, phone and card everywhere, plus the
+              national IDs of the chosen region (all of them by default; see regions.py).
 4. Scan out - the model's reply must be exact JSON with allowed values only; a reply that
               leaks the canary, carries links, or looks like an injection is thrown away.
 
@@ -130,24 +131,47 @@ def is_blocking(findings) -> bool:
 
 # ---------------------------------------------------------------- personal data
 
-_PII = [
-    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
-    ("card", re.compile(r"\b(?:\d[ -]?){13,19}\b")),
-    ("aadhaar", re.compile(r"\b\d{4}[ -]?\d{4}[ -]?\d{4}\b")),
-    ("pan", re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")),
-    ("ssn", re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
-    ("phone", re.compile(r"(?<![\w])(?:\+?\d{1,3}[ -]?)?(?:\(?\d{2,5}\)?[ -]?)?\d{3,5}[ -]?\d{4,5}(?![\w])")),
-]
-
-
-def mask_pii(text: str) -> tuple[str, int]:
-    """Mask personal data. Returns (masked text, how many items masked)."""
+def mask_pii(text: str, region=None) -> tuple[str, int]:
+    """Mask personal data. Returns (masked text, how many items masked). The region picks which
+    national ID formats count (see regions.py); the default, GLOBAL, masks every format."""
+    from .regions import pii_patterns
     total = 0
     out = text or ""
-    for kind, rx in _PII:
-        out, n = rx.subn(f"[{kind} masked]", out)
+    for kind, rx in pii_patterns(region):
+        out, n = rx.subn(_repl(kind, rx), out)
         total += n
     return out, total
+
+
+def _repl(kind: str, rx):
+    if "k" in rx.groupindex:
+        return lambda m: (m.group("k") or "") + f"[{kind} masked]"
+    return f"[{kind} masked]"
+
+
+def pseudonym(name: str, salt: bytes | None = None) -> str:
+    """A stable stand-in for a customer name: "Customer 3f9a2c". The same name gives the same
+    stand-in, so repeat asks still count as one customer. Without a secret salt (a TriageHawk Pro
+    data key) the stand-in can be guessed by someone who tries likely names: it hides names from a
+    casual reader, it is not encryption."""
+    import hashlib
+    import hmac
+    n = re.sub(r"\s+", " ", (name or "").strip().lower())
+    if not n:
+        return ""
+    return "Customer " + hmac.new(salt or b"triagehawk-0.5", n.encode("utf-8"), hashlib.sha256).hexdigest()[:6]
+
+
+def find_pii(text: str, region=None) -> dict[str, int]:
+    """Which kinds of personal data a text holds, and how many of each (nothing is changed)."""
+    from .regions import pii_patterns
+    found: dict[str, int] = {}
+    out = text or ""
+    for kind, rx in pii_patterns(region):
+        out, n = rx.subn(_repl(kind, rx), out)
+        if n:
+            found[kind] = found.get(kind, 0) + n
+    return found
 
 
 # ---------------------------------------------------------------- 3. fence

@@ -197,7 +197,10 @@ def test_report_files_escape_and_mask(tmp_path):
     assert "<script>alert" not in page and "&lt;script&gt;" in page
     assert "Content-Security-Policy" in page and "a@b.com" not in page
     rows = open(paths["csv"], encoding="utf-8").read()
-    assert "'=cmd|evil" in rows and "a@b.com" not in rows
+    # 0.5: customer names are stand-ins by default; with --show-pii the formula guard still holds
+    assert "=cmd|evil" not in rows and "Customer " in rows and "a@b.com" not in rows
+    shown = report.write(str(tmp_path / "shown"), _items(), {"input": "r.csv"}, show_pii=True)
+    assert "'=cmd|evil" in open(shown["csv"], encoding="utf-8").read()
     data = json.load(open(paths["json"], encoding="utf-8"))
     assert data["tool"] == "triagehawk" and data["summary"]["requests"] == 2
     assert {"rank", "problem", "kpi", "lane", "route", "score"} <= set(data["requests"][0])

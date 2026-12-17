@@ -72,11 +72,12 @@ def test_periods_with_no_dates_only_all_time():
     assert [w["key"] for w in per["windows"]] == ["all"]
 
 
-def test_dashboard_has_tabs_pies_and_conclusion_without_js():
+def test_dashboard_has_tabs_pies_and_conclusion_without_outside_js():
     items = _items()
     page = dashboard.render(items, discover.build(items, R), {"input": "x.csv"})
     assert "The conclusion" in page and "type='radio'" in page and "Priority split" in page
-    assert "<script" not in page.lower() and "default-src 'none'" in page
+    # tabs and pies need no script; 0.5's Ask box is the only script, inline with a nonce
+    assert "<script src" not in page.lower() and "default-src 'none'" in page and "connect-src 'none'" in page
 
 
 def test_history_without_pro_says_so_and_still_writes_the_report(tmp_path, monkeypatch, capsys):

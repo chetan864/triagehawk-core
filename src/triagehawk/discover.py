@@ -169,7 +169,7 @@ def stale(items, rules: dict) -> list[dict]:
     """Requests asked once, at P3, and older than stale_days before the newest request: archive candidates,
     so the list does not just keep growing."""
     days = int(rules.get("stale_days", 90) or 0)
-    dated = [(parse_date(t.date), t) for t in items]
+    dated = [(parse_date(t.date, _order(rules)), t) for t in items]
     dated = [(d, t) for d, t in dated if d]
     if not dated or days <= 0:
         return []
@@ -213,12 +213,21 @@ def savings(items, rules: dict) -> dict:
 _DATE_FORMATS = ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y", "%Y/%m/%d", "%m/%d/%Y", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M")
 
 
-def parse_date(text: str) -> date | None:
+_MDY_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m-%d-%Y", "%Y/%m/%d", "%d/%m/%Y", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M")
+
+
+def _order(rules: dict | None) -> str:
+    from .regions import get
+    return get((rules or {}).get("region")).date_order
+
+
+def parse_date(text: str, order: str = "dmy") -> date | None:
+    """A date as the file gives it. order "mdy" (the US region) reads 04/05/2026 as 5 April."""
     s = (text or "").strip()
     if not s:
         return None
     s = s.replace("Z", "")[:19]
-    for fmt in _DATE_FORMATS:
+    for fmt in (_MDY_FORMATS if order == "mdy" else _DATE_FORMATS):
         try:
             return datetime.strptime(s, fmt).date()
         except ValueError:
@@ -229,11 +238,11 @@ def parse_date(text: str) -> date | None:
         return None
 
 
-def trend(items) -> list[dict]:
+def trend(items, order: str = "dmy") -> list[dict]:
     """Requests per ISO week, for requests with a date the tool can read."""
     weeks: Counter = Counter()
     for t in items:
-        d = parse_date(t.date)
+        d = parse_date(t.date, order)
         if d:
             y, w, _ = d.isocalendar()
             weeks[f"{y}-W{w:02d}"] += 1
@@ -262,7 +271,8 @@ def periods(items, rules: dict) -> dict:
     Windows end on the newest date in the file, not today, so an old export still reads well.
     Requests with no readable date only count under "All time".
     """
-    dated = [(t, parse_date(t.date)) for t in items]
+    order = _order(rules)
+    dated = [(t, parse_date(t.date, order)) for t in items]
     days = [d for _, d in dated if d]
     if not days:
         return {"anchor": "", "windows": [{"key": "all", "name": "All time", "grain": "", "series": [],
@@ -280,7 +290,7 @@ def periods(items, rules: dict) -> dict:
             sub = [t for t, d in dated if d and (end - d).days < n]
         series: dict = {}
         for t in sub:
-            d = parse_date(t.date)
+            d = parse_date(t.date, order)
             if not d:
                 continue
             k = bucket(d, grain)
@@ -312,7 +322,7 @@ def build(items, rules: dict) -> dict:
     by_hawk: Counter = Counter(t.product for t in items if t.route not in ("review", "skip"))
     road, hid, th = roadmap(items), hidden(items, rules), themes(items, rules)
     return {"roadmap": road, "hidden": hid, "themes": th, "savings": savings(items, rules),
-            "trend": trend(items), "by_hawk": dict(by_hawk.most_common()),
+            "trend": trend(items, _order(rules)), "by_hawk": dict(by_hawk.most_common()),
             "kpis": kpis(items, road, hid + [t for t in th if not any(set(t["requests"]) == set(h["requests"]) for h in hid)]), "stale": stale(items, rules), "ask_first": ask_first(items),
             "goals": goals_summary(items, rules), "area_label": rules.get("area_label", "Hawk"),
             "periods": periods(items, rules)}

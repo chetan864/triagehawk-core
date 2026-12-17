@@ -7,14 +7,18 @@ What it answers, top to bottom:
   3. How much routine work can a script or an AI take?               (hours, an estimate)
   4. Where do requests go, per Hawk and per week?                    (bars)
 
-No JavaScript, no web fonts, no network: the page has a strict Content-Security-Policy
-and every bit of request text is escaped. Hover a bar to see its number.
+Ask box (0.5): type a question ("what should we build next?", "r12", an area name) and get
+an answer worked out from this report by rules (ask.py). The page's one small script only picks an
+answer and writes it as plain text. No web fonts, no network: the Content-Security-Policy allows
+only that script (by a one-time nonce) and blocks every connection (connect-src 'none'). Every bit
+of request text is escaped. Hover a bar to see its number.
 """
 from __future__ import annotations
 
 import html
+import secrets
 
-from . import __version__, charts
+from . import __version__, ask as ask_mod, charts, plugins
 from .triage import ROUTES, summary
 
 _CSS = """:root{--bg:#fff;--fg:#191919;--sub:#666;--line:#d8dee4;--panel:#f6f8fa;--bar:#257de0}
@@ -148,7 +152,56 @@ def _periods(per: dict) -> str:
     return (f"<style>{''.join(rules)}</style>{note}<div class='tabs'>{''.join(inputs)}{''.join(panes)}</div>")
 
 
+def _chat_ready() -> bool:
+    pro = plugins.load_pro()
+    return bool(pro is not None and getattr(pro, "CHAT", False))
+
+
+def _changes(ch) -> str:
+    if not ch or ch.get("first_run"):
+        return ""
+    new = "".join(f"<li><b>#{b['rank']} {_e(b['label'])} {_e(b['area'])}</b>: {_e(b['problem'])}</li>"
+                  for b in ch.get("new", [])[:5])
+    return (f"<div class='note'><b>{_e(ch['sentence'])}</b>{('<ul>' + new + '</ul>') if new else ''}"
+            f"<span class='why'>Compared with the run of {_e(ch.get('previous_created', ''))}.</span></div>")
+
+
+def ask_box(items, disc: dict, meta: dict, nonce: str) -> str:
+    """The Ask box: its data (worked out here) and the small script that picks an answer."""
+    s = summary(items)
+    d = {"requests": [t.to_dict() for t in items], "discovery": disc, "region": meta.get("region", "GLOBAL"),
+         "show_pii": meta.get("show_pii", False), "summary": dict(s, pii=_pii(items))}
+    tab = ask_mod.table(d)
+    chat = _chat_ready()
+    cfg = {"chat": chat, "args": f" {meta.get('report_dir') or 'triagehawk-report'} --ai ai.json"}
+    sugg = "".join(f"<button type='button'>{_e(q)}</button>" for _, q, _, _ in ask_mod.INTENTS[:6])
+    hint = ("With TriageHawk Pro, each answer also shows a  triagehawk chat  command to ask your own AI model."
+            if chat else "Answers come from this report by rules. TriageHawk Pro adds an opt-in AI chat in the terminal.")
+    return (f"<section class='ask' aria-label='Ask about this report'><h2>Ask about this report</h2>"
+            f"<p class='why'>Offline: rules answer from this report, no AI, nothing leaves the page. {_e(hint)}</p>"
+            f"<div class='asklog' id='asklog' role='log' aria-live='polite'></div>"
+            f"<div class='askrow'><input id='askq' maxlength='500' autocomplete='off' "
+            f"placeholder='e.g. what should we build next?' aria-label='Your question'>"
+            f"<button type='button' id='asksend'>Ask</button></div><div class='sugg'>{sugg}</div></section>"
+            f"<script type='application/json' id='ask-data'>{ask_mod.json_script(tab)}</script>"
+            f"<script type='application/json' id='ask-cfg'>{ask_mod.json_script(cfg)}</script>"
+            f"<script nonce='{nonce}'>{ask_mod.SCRIPT}</script>")
+
+
+def _pii(items) -> dict:
+    kinds: dict = {}
+    for t in items:
+        for k, n in (t.pii or {}).items():
+            kinds[k] = kinds.get(k, 0) + n
+    return {"items": sum(kinds.values()), "requests": sum(1 for t in items if t.pii), "kinds": kinds}
+
+
+CSP = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{n}'; connect-src 'none'; "
+       "img-src data:; base-uri 'none'; form-action 'none'")
+
+
 def render(items, disc: dict, meta: dict) -> str:
+    nonce = secrets.token_urlsafe(18)
     s = summary(items)
     sv = disc["savings"]
     road = disc["roadmap"]
@@ -208,8 +261,8 @@ def render(items, disc: dict, meta: dict) -> str:
                              ("P3 later", s["labels"]["P3"], charts.COLORS["P3"])], "Priority split")
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>TriageHawk dashboard</title><style>{_CSS}</style></head><body>
+<meta http-equiv="Content-Security-Policy" content="{CSP.format(n=nonce)}">
+<title>TriageHawk dashboard</title><style>{_CSS}{ask_mod.CSS}</style></head><body>
 <h1>TriageHawk dashboard</h1>
 <div class="sub">The Cursor for product managers: decide what to build next.
 · {_e(meta.get('input', ''))} · {_e(meta.get('created', ''))} · TriageHawk {__version__}
@@ -222,6 +275,8 @@ def render(items, disc: dict, meta: dict) -> str:
 <div class="card"><b>{len(disc.get('ask_first', []))}</b>to understand before building</div>
 <div class="card"><b>{sv['hours']} h</b>routine work a script or AI can take (estimate)</div>
 <div class="card"><b>{s['flagged']}</b>held as possible attacks</div></div>
+{_changes(disc.get('changes'))}
+{ask_box(items, disc, meta, nonce)}
 
 <h2>The conclusion: where each ask lands</h2>
 <p class="why">Every ask from section 1, placed by impact (up) and effort (across). Bigger bubbles mean more

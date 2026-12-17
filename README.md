@@ -33,6 +33,33 @@ JSON (a list, or `{"requests": [...]}`) and JSONL work too.
 
 You get `report.html`, `triage.json` and `triage.csv` (safe to open in Excel).
 
+## New in 0.5
+
+```bash
+triagehawk run requests.csv --region IN               # India: Aadhaar/PAN/GSTIN masked, lakh and crore, DPDP and RBI
+triagehawk run requests.csv --dry-run                 # say what would happen; write and send nothing
+triagehawk run requests.csv --alert ${SLACK_WEBHOOK}  # post asks that are new in the top 3
+triagehawk ask "what should we build next?"           # rules answer from the last report, offline
+```
+
+- **Trail**: open "Trail" on any row of report.html to see how it got its rank, from the line in your
+  file to the score, with the rules that fired.
+- **Personal and health data masked** in every output by default (emails, phones, cards, national IDs,
+  patient names, record numbers, dates of birth, member ids, diagnoses), counted on the report.
+- **Names and text protected by default**: customers become stand-ins ("Customer 3fa2c1", demand still
+  counted) and the full request text stays out of the report files. `--show-pii` shows everything.
+- **Region**: `IN, US, UK, EU, SG, AE, GLOBAL` (default, masks every ID format) or `AUTO` (from this
+  machine's time zone). It sets the IDs to mask, the currency and value thresholds, the date order and
+  the local regulators that make a request a compliance need.
+- **New at the top**: each run compares its top asks with the last run (`--since FILE` to pick one),
+  prints what is new and writes alerts.json. `--alert URL` posts it to Slack, Teams or a JSON webhook
+  (https only). Alerts carry no request text unless `--alert-text`.
+- **Ask box** on the dashboard: type a question or a request id. Rules answer from the report, in the
+  page, with no network.
+- **Pro**: `--audit decisions.jsonl` (hash-chained decision log, `triagehawk audit verify`) and
+  `triagehawk chat` (your own AI model, through the injection guard, every answer logged), and
+  `--key team.key`: your own data key that encrypts history and seals real names and text.
+
 ## How it scores
 
 | Part | From |
@@ -63,8 +90,13 @@ Customer requests are written by anyone, so TriageHawk treats every one as untru
   random markers labelled as data, a secret canary in the system prompt.
 - **Strict replies**: only exact JSON with allowed values is used; a reply that leaks the canary,
   carries links, or looks like an injection is thrown away.
-- **Safe outputs**: HTML escaped with a no-scripts content policy, CSV cells cannot start a
-  formula, emails, phones and IDs masked unless `--show-pii`.
+- **Safe outputs**: HTML escaped under a strict content policy (the dashboard's one Ask-box script
+  runs by nonce and cannot connect anywhere), CSV cells cannot start a formula, emails, phones and IDs
+  masked unless `--show-pii`; customer names are stand-ins and full request text stays out.
+- **Your key, your data (Pro)**: with `--key`, history is AES-256-GCM encrypted and names and text are
+  sealed for you; TriageHawk never stores or sends the key.
+- **Pro chat** goes through the same guard: the question is scanned, the facts are masked, scanned
+  and fenced with a canary, and a reply with a leaked canary, links or risky commands is withheld.
 
 ## Goals, reach, severity and your decision
 
@@ -106,7 +138,8 @@ Every run also writes `dashboard.html`, one offline page for the planning meetin
 3. **Routine work saved**: hours a script or an AI could take (an estimate from minutes you set).
 4. **Where requests go**, per Hawk and per week.
 
-It also shows charts drawn on the page itself (no JavaScript, no network):
+It also shows charts drawn on the page itself (no network), an **Ask box** (rules answer from the
+report; its one script cannot connect anywhere) and what is **new at the top** since the last run:
 
 - **The conclusion chart**: every ask placed by impact against effort, in four zones (Do first,
   Plan as a project, Quick fixes, Rethink or drop), with a one-line conclusion on top.
@@ -134,9 +167,25 @@ needs DuckDB (`pip install duckdb`); any other name uses Python's built-in sqlit
 The same data is in `triage.json` under `discovery`. See `docs/` for the how-to, runbook
 and edge cases.
 
+## Audit log, AI chat and your own data key (Pro)
+
+```
+triagehawk run requests.csv --audit decisions.jsonl     # every decision, hash-chained
+triagehawk audit verify decisions.jsonl                 # any edit, removal or reorder is found (no key needed)
+triagehawk chat "which ask should we build first?" triagehawk-report --ai ai.json
+triagehawk key new team.key                             # your own data key; keep a copy in your password manager
+triagehawk run requests.csv --key team.key --history team.duckdb.enc
+triagehawk reveal triagehawk-report --key team.key --id r12
+```
+
+The chat sends your question and a short facts sheet (never raw request text) to your own model,
+through the injection guard, labels the answer "AI suggestion, unverified" and logs it. With your
+data key, a store ending `.enc` is encrypted at rest (AES-256-GCM, needs `pip install cryptography`)
+and the real names and full text are sealed in protected.enc, readable only with your key.
+
 ## Free core and Pro
 
-This is the free core (MIT). TriageHawk Pro (history and trends) plugs in through a separate
+This is the free core (MIT). TriageHawk Pro (history, audit log, chat and data key) plugs in through a separate
 `triagehawk_pro` package that comes as a file with your trial or licence email from
 https://chetan864.github.io/triagehawk/. The `triagehawk-pro` name on PyPI only holds the name and
 has no code, so don't install it expecting Pro. Planned Pro commands (`inbox`, `push`, `track`)

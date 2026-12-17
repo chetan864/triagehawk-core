@@ -81,6 +81,12 @@ class Triaged:
     questions: list = field(default_factory=list) # what to ask before building
     expert: bool = False                          # a qualified person decides; the KPI is a suggestion
     paying: bool = False                          # the file gives a paid tier or a value for this customer
+    row: int = 0                                  # its place in the file's requests (1 = first)
+    line: int = 0                                 # the line in the file where it ends, 0 when not known
+    hidden: int = 0                               # invisible characters removed by the cleaner
+    pii: dict = field(default_factory=dict)       # kinds of personal data found, e.g. {"email": 1}
+    trail: list = field(default_factory=list)     # source line -> each stage -> rank (report.build_trail)
+    text_sha256: str = ""                         # SHA-256 of the cleaned request text, before any masking
 
     def to_dict(self):
         return asdict(self)
@@ -167,21 +173,19 @@ def _lane(folded: str, kind: str, rules: dict, confidence: str) -> tuple[str, st
 # ---------------------------------------------------------------- block 6: priority
 
 def _value_bonus(value: str, rules: dict) -> tuple[int, str]:
+    from . import regions
     v = (value or "").strip().lower()
     if not v:
         return 0, ""
     if v in rules["tiers"]:
         b = int(rules["tiers"][v])
         return b, f"customer tier {v}: +{b}" if b else ""
-    num = re.sub(r"[^\d.]", "", v)
-    try:
-        amount = float(num)
-    except ValueError:
+    amount = regions.parse_amount(v, rules.get("region"))
+    if not amount or amount <= 0:
         return 0, ""
-    if amount <= 0:
-        return 0, ""
-    b = 2 if amount >= 50000 else 1 if amount >= 5000 else 0
-    return b, f"customer value {value}: +{b}" if b else ""
+    r = regions.get(rules.get("region"))
+    b = 2 if amount >= r.value_high else 1 if amount >= r.value_mid else 0
+    return b, f"customer value {value} ({r.currency}): +{b}" if b else ""
 
 
 def _effort(req: Request, base: int, folded: str, rules: dict) -> tuple[int, str]:
@@ -254,7 +258,7 @@ def label_for(score: float, rules: dict, impact: int = 10) -> str:
 
 
 def triage_one(req: Request, rules: dict) -> Triaged:
-    cleaned, _ = guard.clean(req.text)
+    cleaned, hidden = guard.clean(req.text)
     folded = guard.fold(cleaned)
     findings = guard.scan_input(req.text)
     product, why_p = _product(folded, req, rules)
@@ -311,6 +315,7 @@ def triage_one(req: Request, rules: dict) -> Triaged:
         security=[f.to_dict() for f in findings], date=req.date,
         severity=_severity(kind, urgent, findings, rules), reach=reach, votes=req.votes, goals=goal_names,
         at_risk=req.at_risk, decision=req.decision, expert=expert, paying=_paying(req.value),
+        row=req.row, line=req.line, hidden=hidden, pii=guard.find_pii(cleaned, rules.get("region")),
     )
     if route == "skip":
         t.problem, t.kpi = f"Not a request: {_first_sentence(cleaned)}", "None: nothing to build"

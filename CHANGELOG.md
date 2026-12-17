@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.5.0 (2026-12-17)
+Free core:
+- **Source-to-rank trail** in report.html: open "Trail" on any row to see each step, from the file
+  row and line, through cleaning, masking, the injection scan, problem and KPI, route and merge,
+  to the score and rank, plus the rules that fired. triage.csv gains `row`, `source_line`,
+  `pii_masked` and `held`.
+- **Personal data masked in the real report**, not only on the website: emails, phones, cards and
+  national IDs (Aadhaar, PAN, GSTIN, UPI, SSN, NI number, IBAN, NRIC, Emirates ID) in the request
+  text, the customer column and security snippets. The report says how many were masked.
+- **Region switch** `--region IN|US|UK|EU|SG|AE|GLOBAL|AUTO`, like AnswerHawk's country packs:
+  which IDs are masked, the currency and customer-value thresholds (lakh and crore are read),
+  day-first or month-first dates, and local regulators as compliance words (DPDP, RBI, HIPAA,
+  GDPR, EU AI Act, MAS ...). GLOBAL, the default, masks every format, so nothing is masked less
+  than in 0.4. AUTO reads only this machine's time zone or language.
+- **Dry run** `run --dry-run`: triage and say what would be written, sent and asked of an AI;
+  nothing is written or sent and no model is called. Bad alert or AI settings still show up.
+- **New at the top**: every run compares its top asks with the last run (or `--since FILE`),
+  prints what is new, writes alerts.json and shows it on the dashboard.
+- **Alerts** `--alert URL` to Slack, Microsoft Teams or any JSON webhook (`--alert-top N`,
+  `--alert-kind`). https only (http only to this machine). An alert says ranks, areas, kinds,
+  counts and ids, never request text unless `--alert-text` (masked; never for flagged rows).
+  A failed alert never changes the exit code.
+- **Ask box** on the dashboard and `triagehawk ask "question" REPORT`: questions answered by rules
+  from the report (what to build next, P1, hidden demand, held requests, a request id, an area ...).
+  The page's one small script runs with a nonce, and `connect-src 'none'` blocks every connection.
+- **Health data (PHI) masked** with the personal data: patient names (after "Patient:", "pt -" or a
+  title), medical record numbers, dates of birth, health and insurance member ids, and diagnoses
+  ("diagnosed with ...", "dx:", ICD codes). Ordinary words like "patient portal" stay.
+- **Names and text protected by default**: customer names become stable stand-ins ("Customer
+  3fa2c1", so demand counts still work) and the full request text is kept out of report.html,
+  triage.json and triage.csv (a SHA-256 of it is kept). The masked one-line problem stays.
+  `--show-pii` shows everything, as before. **Behaviour change** from 0.4.
+
+TriageHawk Pro 0.5.0 (needs core 0.5; works with every licence key, including the trial):
+- **Tamper-evident audit log** `run --audit decisions.jsonl`: a run record (input and rules
+  SHA-256, region, version) and one hash-chained record per decision. `triagehawk audit verify LOG`
+  finds any edited, removed or moved line, and `audit show LOG` lists runs and priority changes.
+  Verifying needs no key. Raw request text is never logged, only its SHA-256.
+- **Opt-in AI chat** `triagehawk chat "question" REPORT --ai ai.json`: your own model answers from
+  a short facts sheet, through the injection guard (question scanned; facts masked, scanned and
+  fenced with a canary; held and regulated asks as counts only; replies with a leaked canary,
+  links, jailbreak talk or delete/download commands withheld). Labelled "AI suggestion,
+  unverified", logged in a hash-chained ai-chat-log.jsonl, repeat questions reuse the logged
+  answer, 20 a minute at most. `--show-context` prints exactly what the model would see.
+- **Your own data key** (CMEK-style): `triagehawk key new team.key` makes a random 256-bit key that
+  only you hold. `run --key team.key` gives stand-ins keyed by it and seals the real names and full
+  text in protected.enc (AES-256-GCM); `triagehawk reveal REPORT --key team.key [--id ID]` reads
+  them. A history store named `*.enc` (e.g. `team.duckdb.enc`) is encrypted at rest and opened
+  only in a private temporary folder during a run. A changed file or another key is refused.
+  The key is never written to a report, store, log or the repo. `key encrypt` / `key decrypt`
+  convert a store. Needs `pip install cryptography`. Reading your own data
+  (`reveal`, `key decrypt`) works even after a licence ends.
+
 ## 0.4.0 (2026-12-17)
 - Conclusion chart on the dashboard: every ask by impact against effort, in four decision zones,
   with a one-line conclusion and the rows in each zone.
