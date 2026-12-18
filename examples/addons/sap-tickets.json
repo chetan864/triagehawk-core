@@ -1,0 +1,32 @@
+{
+  "d": {
+    "results": [
+      {
+        "ObjectID": "00163E0A1B2C1EDA",
+        "ID": "4711",
+        "Name": "ParityHawk report shows wrong totals",
+        "Customer": "Umbrella Retail",
+        "CustomerID": "1000077",
+        "ServicePriorityCode": "2",
+        "ServicePriorityCodeText": "Urgent",
+        "ProcessingTypeCode": "SRRQ",
+        "CreationDateTime": "/Date(1734480000000)/",
+        "ServiceRequestDescription": {
+          "results": [
+            {
+              "Text": "Totals differ from the legacy ETL by 4% since the migration."
+            }
+          ]
+        }
+      },
+      {
+        "ObjectID": "00163E0A1B2C1EDB",
+        "ID": "4712",
+        "Name": "Test ticket please ignore",
+        "Customer": "Test Customer",
+        "CustomerID": "9999",
+        "ServicePriorityCode": "3"
+      }
+    ]
+  }
+}

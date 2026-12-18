@@ -17,7 +17,7 @@ from .triage import ROUTES, by_hawk, summary
 
 CSV_COLS = ["rank", "label", "score", "impact", "effort", "id", "customer", "source", "product", "kind",
             "lane", "route", "problem", "kpi", "baseline", "demand", "same_as", "confidence", "security", "text",
-            "row", "source_line", "pii_masked", "held"]
+            "row", "source_line", "pii_masked", "held", "source_priority", "ai_priority"]
 
 SHORT_ROUTE = {"automate": "routine: a script or template", "ai": "routine: an AI drafts, a person checks",
                "engineers": "creative: engineers build or fix it", "users": "creative: talk to users first",
@@ -86,7 +86,7 @@ def build_trail(t, total: int, input_name: str = "", shown: bool = False) -> lis
         verdict = f"{t.label}, ranked last (not a request)"
     else:
         verdict = t.label
-    return [
+    steps = [
         {"stage": "Extract", "text": where},
         {"stage": "Clean", "text": f"{t.hidden} hidden character(s) removed" if t.hidden else "nothing to remove"},
         {"stage": "Mask", "text": mask},
@@ -98,6 +98,23 @@ def build_trail(t, total: int, input_name: str = "", shown: bool = False) -> lis
         {"stage": "Score", "text": f"impact {t.impact} ÷ effort {t.effort} × 10 = {t.score} → {verdict}"},
         {"stage": "Rank", "text": f"rank {t.rank} of {total}"},
     ]
+    if ai_priority_text(t):
+        steps.insert(-1, {"stage": "AI priority", "text": ai_priority_text(t)})
+    if t.source_priority:
+        steps.insert(1, {"stage": "Source priority", "text": f"{t.source_priority} in the source system (shown only)"})
+    return steps
+
+
+def ai_priority_text(t) -> str:
+    """One line on what the opt-in AI priority add-on did for this request, or ''."""
+    a = t.ai_priority or {}
+    if a.get("state") == "suggested":
+        return f"AI suggestion, unverified: {a['ai_label']} (rules {a['rules_label']})"
+    if a.get("state") == "applied":
+        return f"AI set {a['label']} (said {a['ai_label']}; rules {a['rules_label']})"
+    if a.get("state") in ("skipped", "discarded"):
+        return f"AI priority not used: {a.get('why', '')}"
+    return ""
 
 
 def pii_summary(items) -> dict:
@@ -129,6 +146,7 @@ def write_csv(path: str, items) -> None:
             d["source_line"] = t.line or ""
             d["pii_masked"] = _pii_text(t.pii)
             d["held"] = "yes" if t.route == "review" else ""
+            d["ai_priority"] = ai_priority_text(t)
             w.writerow([guard.csv_safe(d[c]) for c in CSV_COLS])
 
 
@@ -181,6 +199,8 @@ def write_html(path: str, items, meta: dict) -> None:
     for t in items:
         flag = "".join(f"<div class='flag'>⚠ {_e(f['title'])}</div>" for f in t.security)
         ai = "<div class='why'>AI suggested problem and KPI</div>" if t.ai.get("used") else ""
+        if t.ai_priority.get("state") in ("suggested", "applied"):
+            ai += f"<div class='why'>{_e(ai_priority_text(t))}</div>"
         same = f"<div class='why'>Same ask as: {_e(', '.join(t.same_as))}</div>" if t.same_as else ""
         trail = "".join(f"<li><b>{_e(x['stage'])}:</b> {_e(x['text'])}</li>" for x in t.trail)
         fired = "".join(f"<li>{_e(r)}</li>" for r in t.reasons)

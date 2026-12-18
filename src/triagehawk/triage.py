@@ -87,6 +87,8 @@ class Triaged:
     pii: dict = field(default_factory=dict)       # kinds of personal data found, e.g. {"email": 1}
     trail: list = field(default_factory=list)     # source line -> each stage -> rank (report.build_trail)
     text_sha256: str = ""                         # SHA-256 of the cleaned request text, before any masking
+    source_priority: str = ""                     # the source system's own priority (Jira, SAP); shown only
+    ai_priority: dict = field(default_factory=dict)  # the opt-in AI priority add-on's suggestion or setting
 
     def to_dict(self):
         return asdict(self)
@@ -316,6 +318,7 @@ def triage_one(req: Request, rules: dict) -> Triaged:
         severity=_severity(kind, urgent, findings, rules), reach=reach, votes=req.votes, goals=goal_names,
         at_risk=req.at_risk, decision=req.decision, expert=expert, paying=_paying(req.value),
         row=req.row, line=req.line, hidden=hidden, pii=guard.find_pii(cleaned, rules.get("region")),
+        source_priority=str(req.extra.get("source_priority", ""))[:40],
     )
     if route == "skip":
         t.problem, t.kpi = f"Not a request: {_first_sentence(cleaned)}", "None: nothing to build"

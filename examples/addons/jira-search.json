@@ -1,0 +1,83 @@
+{
+  "issues": [
+    {
+      "key": "CS-101",
+      "fields": {
+        "summary": "Export to CSV times out",
+        "project": {
+          "key": "CS"
+        },
+        "issuetype": {
+          "name": "Bug"
+        },
+        "status": {
+          "name": "Open"
+        },
+        "labels": [
+          "customer"
+        ],
+        "priority": {
+          "name": "High"
+        },
+        "created": "2026-12-10T09:00:00.000+0000",
+        "reporter": {
+          "displayName": "Priya (Globex)",
+          "emailAddress": "priya@globex.example"
+        },
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The PipeHawk CSV export times out after 30 seconds for 2 lakh rows."
+                }
+              ]
+            },
+            {
+              "type": "bulletList",
+              "content": [
+                {
+                  "type": "listItem",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "happens every day"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "ENG-7",
+      "fields": {
+        "summary": "Refactor internal cache",
+        "project": {
+          "key": "ENG"
+        },
+        "issuetype": {
+          "name": "Task"
+        },
+        "status": {
+          "name": "Open"
+        },
+        "labels": [
+          "internal"
+        ],
+        "description": "internal only"
+      }
+    }
+  ]
+}

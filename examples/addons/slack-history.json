@@ -1,0 +1,33 @@
+{
+  "ok": true,
+  "channel": "C0CUSTACME",
+  "channel_name": "ext-acme-shared",
+  "messages": [
+    {
+      "type": "message",
+      "user": "U111",
+      "text": "Our nightly <https://acme.example/jobs|ingest job> failed 3 times this week, blocked on the TokenHawk cost export. Can you fix it?",
+      "ts": "1734480000.000100"
+    },
+    {
+      "type": "message",
+      "subtype": "bot_message",
+      "bot_id": "B9",
+      "text": "Reminder: standup at 10",
+      "ts": "1734480100.000200"
+    },
+    {
+      "type": "message",
+      "user": "U222",
+      "text": "<@U111> also: please add SSO login, every team here asks for it",
+      "ts": "1734480200.000300"
+    },
+    {
+      "type": "message",
+      "subtype": "channel_join",
+      "user": "U333",
+      "text": "<@U333> has joined the channel",
+      "ts": "1734480300.000400"
+    }
+  ]
+}

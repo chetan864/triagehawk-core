@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.6.0 (2026-12-18)
+Enterprise add-ons (free core, every add-on off until `addons.json` turns it on):
+- **Intake from Slack, Jira, Confluence and SAP** (SAP Cloud for Customer tickets):
+  `triagehawk intake` reads each tool's export or saved webhook deliveries from local files and
+  writes one requests file to review, then `triagehawk run`. No network calls. Each add-on has
+  its own allow and deny lists (deny wins, `*` wildcards, case ignored); a typo in the config
+  stops the run. Slack and Atlassian webhook signatures are checked, with Slack's 5-minute replay
+  window; retries are counted once; secrets come only from environment variables; reporter
+  emails are never copied. Jira and Confluence formatting becomes plain text, and every item goes
+  through the injection guard. `triagehawk addons --example` prints a starter config, and `init`
+  now writes `addons.json` too.
+- **Opt-in AI-set priority** (`--ai-priority`, needs `--ai`): `suggest` mode (default) only shows
+  the model's P1/P2/P3 as "unverified". `--ai-priority-mode apply` can move a label one step at
+  most, never for held, safety or regulated requests. The model sees a masked facts sheet, never
+  the request text or customer name; any reply that isn't exact JSON is dropped. Every decision
+  goes to an append-only log with no request text.
+- triage.csv gains `source_priority` and `ai_priority` (added at the end); the report and Trail
+  show an AI-set priority line.
+
 ## 0.5.1 (2026-12-18)
 - **OpenAI with your own key, ready to use**: `triagehawk init` also writes `ai-openai.json`
   (OpenAI's `gpt-6.3-astra`, key read from `OPENAI_API_KEY`, never stored). Works for `--ai` and

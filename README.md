@@ -23,7 +23,7 @@ request ─▶ problem + KPI ─▶ routine or creative? ─▶ automate / AI   
 ```bash
 pip install triagehawk
 triagehawk demo                 # made-up requests, writes triagehawk-demo/report/report.html
-triagehawk init my-requests     # sample requests.csv, rules.json, ai.json to fill in
+triagehawk init my-requests     # sample requests.csv, rules.json, ai.json, addons.json to fill in
 triagehawk run my-requests/requests.csv
 ```
 
@@ -32,6 +32,58 @@ votes, at_risk, decision`.
 JSON (a list, or `{"requests": [...]}`) and JSONL work too.
 
 You get `report.html`, `triage.json` and `triage.csv` (safe to open in Excel).
+
+## New in 0.6: enterprise intake add-ons and opt-in AI-set priority
+
+Read customer requests from **Slack, Jira, Confluence and SAP** (Cloud for Customer tickets), and,
+only if you switch it on, let your own AI model **suggest or set the priority**. Every add-on is a
+lego block that is **off until `addons.json` turns it on**, has **allow and deny lists**, and works
+from local files: exports from each tool's API, or recorded webhook deliveries. Nothing is fetched
+or sent by the add-ons.
+
+```bash
+triagehawk addons --example > addons.json       # everything off; edit, then  triagehawk addons --addons addons.json
+triagehawk intake --addons addons.json \
+    --slack slack-events.json --jira jira-search.json --confluence pages.json --sap tickets.json \
+    --out requests.jsonl                         # prints kept and dropped per source, appends to addons-log.jsonl
+triagehawk run requests.jsonl
+triagehawk run requests.jsonl --ai ai.json --ai-priority                       # suggest (default)
+triagehawk run requests.jsonl --ai ai.json --ai-priority-mode apply --dry-run  # say what would be sent
+```
+
+`addons.json` (try `examples/addons/`):
+
+```json
+{"slack": {"enabled": true, "channels_allow": ["C0CUST*"], "users_deny": ["U0BOT*"],
+           "signing_secret": "${SLACK_SIGNING_SECRET}"},
+ "jira": {"enabled": true, "projects_allow": ["CS"], "labels_deny": ["internal"],
+          "webhook_secret": "${JIRA_WEBHOOK_SECRET}"},
+ "confluence": {"enabled": true, "spaces_allow": ["PM"], "labels_allow": ["customer-feedback"]},
+ "sap": {"enabled": true, "customers_deny": ["Test*"]},
+ "ai_priority": {"enabled": false, "mode": "suggest", "max_step": 1, "sources_deny": ["sap"]}}
+```
+
+| Add-on | Reads | Allow / deny lists on | Checks |
+|---|---|---|---|
+| slack | Events API deliveries, conversations.history or channel export | channels (id or name), users, teams | v0 signature, 5-minute replay window, retries kept once (event_id, channel + ts), bots and joins skipped, markup to text |
+| jira | webhooks (issue created/updated) or REST search export | projects, issue types, statuses, labels | `X-Hub-Signature` sha256, `X-Atlassian-Webhook-Identifier` retries kept once, ADF description to text, reporter email never copied |
+| confluence | REST content export (`expand=body.storage,space,metadata.labels`) | spaces, labels, types (page, comment, blogpost) | `X-Hub-Signature`; an ID-only webhook is counted as "needs_export", never guessed |
+| sap | C4C `ServiceRequestCollection` OData export | customers (name or id), priorities, processing types | SAP's own priority kept as `source_priority`, shown only |
+
+Rules for every add-on: **deny wins**, an empty allow list allows all, case is ignored, `*` works.
+A typo in `addons.json` is an error (exit 4), never a silently open door. Secrets are only read as
+`${ENV_VAR}`. Webhook deliveries without a valid signature are dropped unless you set
+`"require_signature": false`. A recorded delivery looks like
+`{"deliveries": [{"headers": {...}, "body": "<raw body>", "received_at": 1734500000}]}`;
+`triagehawk.addons.verify` has the same checks (and `slack_challenge`) for your own receiver.
+
+**AI-set priority, off unless you ask.** `suggest` (default) shows the model's P1/P2/P3 beside the
+rules' label as "AI suggestion, unverified" and changes nothing. `apply` lets it move a label at
+most `max_step` (1) step, keeps the rules' label beside it, and never touches requests held for
+security, safety or regulated requests, or not-a-request rows. The model gets a short masked
+facts sheet (problem line, kind, area, impact, effort, demand, source), fenced as data with a
+canary; never the request text or the customer. Only exact JSON `{"priority", "why"}` is used.
+Every decision goes to the append-only `addons-log.jsonl` (ids, labels, reasons; no text).
 
 ## New in 0.5
 
@@ -210,6 +262,29 @@ has no code, so don't install it expecting Pro. Planned Pro commands (`inbox`, `
 show as "coming later". The core never checks a licence and never phones home.
 
 Exit codes: 0 done, 2 done with security flags, 4 setup error.
+
+## Requirements coverage (0.6 add-ons)
+
+`requirements.md` (next to this folder) lists 32 sourced requirements. Trace check
+(`python trace_check.py requirements.md tests/`): **27 of 27 in-scope requirements have tests**
+(22 Musts, 5 Shoulds); 5 are later add-ons.
+
+| ID | Priority | Target | Status | Tests |
+|---|---|---|---|---|
+| REQ-001 to REQ-008 | Must | v1 core | covered | test_addons.py |
+| REQ-009, REQ-010 | Should | v1 core | covered | test_addons.py |
+| REQ-011 to REQ-015 | Must | v1 core | covered | test_addons.py |
+| REQ-016 | Should | v1 core | covered | test_addons.py |
+| REQ-017 to REQ-024 | Must | v1 core | covered | test_addons.py |
+| REQ-025 | Should | v1 core | covered | test_addons.py |
+| REQ-026 | Must | v1 core | covered | test_addons.py |
+| REQ-027 | Should | v1 core | covered | test_addons.py |
+| REQ-028 to REQ-032 | Could / Should | add-on | later | - |
+
+Later: live pull from each tool's API with read-only tokens, push to Jira / Product Discovery,
+Teams and email intake, a verify step for AI priority, a hosted webhook receiver. Not the
+software's job: SOC 2 / ISO reports, DPAs, marketplace listings, and each customer's approval
+to send masked facts to a cloud model.
 
 ---
 TriageHawk isn't affiliated with Cursor.

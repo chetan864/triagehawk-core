@@ -1,0 +1,41 @@
+{
+  "slack": {
+    "enabled": true,
+    "channels_allow": [
+      "C0CUST*"
+    ],
+    "include_bots": false
+  },
+  "jira": {
+    "enabled": true,
+    "projects_allow": [
+      "CS"
+    ],
+    "labels_deny": [
+      "internal"
+    ]
+  },
+  "confluence": {
+    "enabled": true,
+    "spaces_allow": [
+      "PM"
+    ],
+    "labels_allow": [
+      "customer-feedback"
+    ]
+  },
+  "sap": {
+    "enabled": true,
+    "customers_deny": [
+      "Test*"
+    ]
+  },
+  "ai_priority": {
+    "enabled": false,
+    "mode": "suggest",
+    "max_step": 1,
+    "sources_deny": [
+      "sap"
+    ]
+  }
+}

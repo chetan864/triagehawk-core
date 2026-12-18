@@ -12,6 +12,8 @@ import os
 import sys
 
 from . import __version__, alerts, ask as ask_mod, assist, plugins, providers, regions, rules as rules_mod
+from . import addons as addons_mod
+from .addons import ai_priority as ai_priority_mod, intake as addon_intake
 from .demo import write_research_sample, write_sample
 from .packs import PACKS
 from .intake import IntakeError, load as load_requests
@@ -40,7 +42,15 @@ AI_TEMPLATE_OPENAI = {
 
 def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None, region=None,
          dry_run=False, alert=None, alert_kind=None, alert_top=3, alert_text=False, since=None, audit=None,
-         key=None):
+         key=None, addons_path=None, ai_priority=False, ai_priority_mode=None):
+    addon_cfg = addons_mod.load(addons_path)           # a bad add-ons file stops the run before anything is read
+    ap = dict(addon_cfg["ai_priority"])
+    if ai_priority:
+        ap["enabled"] = True
+    if ai_priority_mode:
+        ap["enabled"], ap["mode"] = True, ai_priority_mode
+    if ap["enabled"] and not ai_path:
+        raise addons_mod.AddonError("AI priority needs a model: add --ai ai.json (it is off unless you ask for it)")
     rules = rules_mod.load(rules_path, pack, region)
     reqs = load_requests(path)
     items = triage_all(reqs, rules)
@@ -68,6 +78,9 @@ def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None, r
                   + (f" and encrypt {store}" if (store or '').endswith('.enc') else ""))
         elif key_note:
             print(f"triagehawk: {key_note}", file=sys.stderr)
+        if ap["enabled"]:
+            print(f"AI priority: would ask about up to {ai_priority_mod.eligible(items, ap)} request(s) in "
+                  f"{ap['mode']} mode; held, safety and regulated requests are never sent")
         return _dry_run(path, items, rules, out, ai_path, top, store, audit, alert_url, alert_kind, pro, previous,
                         alert_top, show_pii)
     ai_used = 0
@@ -77,6 +90,13 @@ def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None, r
         for t in items:
             score(t, rules)
         rank(items)
+        if ap["enabled"]:
+            log_path = addon_cfg["log"] or os.path.join(out, "addons-log.jsonl")
+            pc = ai_priority_mod.apply(items, provider, ap, rules.get("region"), log_path, str(cfg.get("model", "")))
+            what = (f"set {pc['changed']} label(s) (at most {ap['max_step']} step from the rules)"
+                    if ap["mode"] == "apply" else f"suggested {pc['suggested']} label(s), unverified; rules labels kept")
+            print(f"AI priority ({ap['mode']}): asked {pc['asked']}, {what}, discarded {pc['discarded']}, "
+                  f"skipped {pc['skipped']}. Log: {log_path}")
     holder = {}
     originals = ({str(t.id): {"customer": t.customer, "text": t.text} for t in items}
                  if data_key is not None else None)   # captured before the report masks them
@@ -171,6 +191,21 @@ def _dry_run(path, items, rules, out, ai_path, top, store, audit, alert_url, ale
     return 2 if any(t.security for t in items) else 0
 
 
+def _intake(a) -> int:
+    cfg = addons_mod.load(a.addons)
+    files = {src: getattr(a, src) for src in addon_intake.READERS if getattr(a, src)}
+    if not any(cfg[src]["enabled"] for src in addon_intake.READERS):
+        print("triagehawk: no intake add-on is on. Set \"enabled\": true for slack, jira, confluence or sap in "
+              f"{a.addons}.", file=sys.stderr)
+        return 4
+    log_path = a.log or cfg["log"] or os.path.join(os.path.dirname(os.path.abspath(a.out)), "addons-log.jsonl")
+    reqs, stats = addon_intake.run(files, cfg, log_path)
+    addon_intake.write_jsonl(a.out, reqs)
+    print(addon_intake.describe(stats))
+    print(f"\nWrote {len(reqs)} request(s) to {a.out}. Log: {log_path}\nNext:  triagehawk run {a.out}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="triagehawk",
                                 description="TriageHawk, the Cursor for product managers: every request gets a problem, a KPI "
@@ -198,6 +233,25 @@ def main(argv=None) -> int:
     r.add_argument("--since", metavar="triage.json", help="compare with this earlier report (default: the one in --out)")
     r.add_argument("--key", metavar="KEYFILE", help="(Pro) your own data key: keyed stand-ins, sealed names and text, "
                                                     "and encrypted history for a store ending .enc")
+
+    r.add_argument("--addons", metavar="ADDONS.json", help="enterprise add-ons config (AI priority settings live here)")
+    r.add_argument("--ai-priority", action="store_true",
+                   help="opt-in: let the --ai model suggest a P1/P2/P3 for each request (suggest mode unless set)")
+    r.add_argument("--ai-priority-mode", choices=["suggest", "apply"],
+                   help="suggest: shown beside the rules' label; apply: may move it one step (never for held, "
+                        "safety or regulated requests)")
+
+    it = sub.add_parser("intake", help="read Slack, Jira, Confluence and SAP exports or recorded webhooks into one "
+                                       "requests.jsonl (each add-on is off unless addons.json turns it on)")
+    it.add_argument("--addons", metavar="ADDONS.json", required=True, help="add-ons config with on/off and allow/deny lists")
+    for src in addon_intake.READERS:
+        it.add_argument(f"--{src}", action="append", default=[], metavar="FILE", help=f"{src} export or deliveries file")
+    it.add_argument("--out", default="requests.jsonl", help="requests file to write (default requests.jsonl)")
+    it.add_argument("--log", help="append-only add-ons log (default: addons-log.jsonl next to --out)")
+
+    ad = sub.add_parser("addons", help="show which enterprise add-ons are on, with their allow and deny lists")
+    ad.add_argument("--addons", metavar="ADDONS.json", help="add-ons config (none: everything is off)")
+    ad.add_argument("--example", action="store_true", help="print an example addons.json")
 
     d = sub.add_parser("demo", help="run on made-up sample requests")
     d.add_argument("--out", default="triagehawk-demo")
@@ -230,7 +284,15 @@ def main(argv=None) -> int:
         if a.cmd == "run":
             return _run(a.file, a.rules, a.out, a.ai, a.show_pii, a.top, a.pack, a.history, a.region, a.dry_run,
                         a.alert, a.alert_kind, max(1, a.alert_top), a.alert_text, a.since, a.audit,
-                        a.key)
+                        a.key, a.addons, a.ai_priority, a.ai_priority_mode)
+        if a.cmd == "intake":
+            return _intake(a)
+        if a.cmd == "addons":
+            if a.example:
+                print(json.dumps(addons_mod.config.EXAMPLE, indent=2))
+                return 0
+            print(addons_mod.status(addons_mod.load(a.addons)))
+            return 0
         if hasattr(a, "pro_func"):
             return a.pro_func(a)
         if a.cmd == "demo":
@@ -252,7 +314,9 @@ def main(argv=None) -> int:
                         json.dumps({"urgency": rules_mod.DEFAULT_RULES["urgency"]}, indent=2))),
                     ("ai.json", lambda f: open(f, "w", encoding="utf-8").write(json.dumps(AI_TEMPLATE, indent=2))),
                     ("ai-openai.json", lambda f: open(f, "w", encoding="utf-8").write(
-                        json.dumps(AI_TEMPLATE_OPENAI, indent=2)))):
+                        json.dumps(AI_TEMPLATE_OPENAI, indent=2))),
+                    ("addons.json", lambda f: open(f, "w", encoding="utf-8").write(
+                        json.dumps(addons_mod.config.EXAMPLE, indent=2)))):
                 path = os.path.join(a.folder, name)
                 if os.path.exists(path):
                     print(f"kept {path} (already there)")
@@ -274,6 +338,7 @@ def main(argv=None) -> int:
             return 4
         p.print_help()
         return 0
-    except (IntakeError, rules_mod.RulesError, providers.ProviderError, alerts.AlertError, ask_mod.AskError) as e:
+    except (IntakeError, rules_mod.RulesError, providers.ProviderError, alerts.AlertError, ask_mod.AskError,
+            addons_mod.AddonError) as e:
         print(f"triagehawk: {e}", file=sys.stderr)
         return 4

@@ -1,0 +1,50 @@
+{
+  "results": [
+    {
+      "id": "98001",
+      "type": "page",
+      "title": "Customer call notes: Initech",
+      "space": {
+        "key": "PM"
+      },
+      "metadata": {
+        "labels": {
+          "results": [
+            {
+              "name": "customer-feedback"
+            }
+          ]
+        }
+      },
+      "history": {
+        "createdDate": "2026-12-12T10:00:00.000Z",
+        "createdBy": {
+          "displayName": "Sam"
+        }
+      },
+      "body": {
+        "storage": {
+          "value": "<p>Initech wants <strong>audit log export</strong> for AnswerHawk.</p><ul><li>needed for their SOC 2 review</li></ul>"
+        }
+      }
+    },
+    {
+      "id": "98002",
+      "type": "page",
+      "title": "Team offsite plan",
+      "space": {
+        "key": "HR"
+      },
+      "metadata": {
+        "labels": {
+          "results": []
+        }
+      },
+      "body": {
+        "storage": {
+          "value": "<p>Venue options</p>"
+        }
+      }
+    }
+  ]
+}
