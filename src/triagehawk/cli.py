@@ -26,6 +26,17 @@ AI_TEMPLATE = {
     "max_requests": 50,
 }
 
+# The same settings for OpenAI's own API. The key stays in the shell (OPENAI_API_KEY), never in the file.
+# allow_remote is true here because this sends masked request text to OpenAI: use it only where that is approved.
+AI_TEMPLATE_OPENAI = {
+    "provider": "openai",
+    "model": "gpt-6.3-astra",
+    "url": "https://api.openai.com/v1",
+    "api_key": "${OPENAI_API_KEY}",
+    "allow_remote": True,
+    "max_requests": 50,
+}
+
 
 def _run(path, rules_path, out, ai_path, show_pii, top, pack=None, store=None, region=None,
          dry_run=False, alert=None, alert_kind=None, alert_top=3, alert_text=False, since=None, audit=None,
@@ -199,7 +210,7 @@ def main(argv=None) -> int:
     q.add_argument("report", nargs="?", default="triagehawk-report", help="report folder or triage.json")
     q.add_argument("--json", action="store_true", help="print the answer as JSON")
 
-    i = sub.add_parser("init", help="write a sample requests.csv, rules.json and ai.json to fill in")
+    i = sub.add_parser("init", help="write a sample requests.csv, rules.json, ai.json (local model) and ai-openai.json (OpenAI) to fill in")
     i.add_argument("folder", nargs="?", default=".")
 
     rl = sub.add_parser("rules", help="print the default rules as JSON")
@@ -239,7 +250,9 @@ def main(argv=None) -> int:
                     ("requests.csv", lambda f: write_sample(f)),
                     ("rules.json", lambda f: open(f, "w", encoding="utf-8").write(
                         json.dumps({"urgency": rules_mod.DEFAULT_RULES["urgency"]}, indent=2))),
-                    ("ai.json", lambda f: open(f, "w", encoding="utf-8").write(json.dumps(AI_TEMPLATE, indent=2)))):
+                    ("ai.json", lambda f: open(f, "w", encoding="utf-8").write(json.dumps(AI_TEMPLATE, indent=2))),
+                    ("ai-openai.json", lambda f: open(f, "w", encoding="utf-8").write(
+                        json.dumps(AI_TEMPLATE_OPENAI, indent=2)))):
                 path = os.path.join(a.folder, name)
                 if os.path.exists(path):
                     print(f"kept {path} (already there)")

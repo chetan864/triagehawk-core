@@ -78,6 +78,24 @@ settle (local Ollama or an OpenAI-compatible server by default; a cloud model on
 `allow_remote: true` and https). The AI suggests the Hawk, problem type, problem line and KPI.
 **It never sets the priority**: the rules recompute it.
 
+### Use OpenAI (for example GPT-6.3 Astra) with your own key
+
+`triagehawk init` also writes `ai-openai.json`:
+```
+{"provider": "openai", "model": "gpt-6.3-astra", "url": "https://api.openai.com/v1",
+ "api_key": "${OPENAI_API_KEY}", "allow_remote": true, "max_requests": 50}
+```
+Put your key in the shell, never in the file, then run with it:
+```
+export OPENAI_API_KEY=sk-...        # Windows PowerShell:  $env:OPENAI_API_KEY="sk-..."
+triagehawk run requests.csv --ai ai-openai.json
+triagehawk chat "what should we build first?" triagehawk-report --ai ai-openai.json   # Pro
+```
+Any OpenAI model name works in `model`. Optional: `"reasoning_effort": "low"` (low to max), and
+`"temperature": null` to leave temperature out (if the model refuses it, TriageHawk retries once
+without it). This sends masked, fenced text to OpenAI, so use it only where that is approved;
+`--dry-run` checks these settings and the key without calling the model.
+
 ## Security
 
 Customer requests are written by anyone, so TriageHawk treats every one as untrusted data:

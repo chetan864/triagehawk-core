@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.1 (2026-12-18)
+- **OpenAI with your own key, ready to use**: `triagehawk init` also writes `ai-openai.json`
+  (OpenAI's `gpt-6.3-astra`, key read from `OPENAI_API_KEY`, never stored). Works for `--ai` and
+  for Pro's `triagehawk chat`, through the same injection guard and masking. Local Ollama stays
+  the default, and a cloud model still needs `allow_remote: true` and https.
+- OpenAI provider: if a model refuses the temperature setting it is retried once without it;
+  `"temperature": null` leaves it out; optional `"reasoning_effort"`.
+- Clearer errors: a key variable that is not set is named before any call, and an HTTP error
+  shows the status and the server's message with anything key-like hidden.
+
 ## 0.5.0 (2026-12-17)
 Free core:
 - **Source-to-rank trail** in report.html: open "Trail" on any row to see each step, from the file

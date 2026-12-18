@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "triagehawk"
-version = "0.5.0"
+version = "0.5.1"
 description = "Turn customer requests into a problem, a KPI, a routine-or-creative lane and a priority. Offline rules first, opt-in AI with prompt-injection protection."
 readme = "README.md"
 license = "MIT"

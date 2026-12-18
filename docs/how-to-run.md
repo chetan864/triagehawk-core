@@ -47,6 +47,10 @@ Edit `ai.json` (a local Ollama model by default), then add `--ai my-requests/ai.
 Only unclear requests go to the model, personal details are masked first, and anything that
 looks like an attack is held for a person. The AI never sets a priority.
 
+To use OpenAI (for example `gpt-6.3-astra`) with your own key, use `ai-openai.json` from
+`triagehawk init`, run `export OPENAI_API_KEY=sk-...` (PowerShell: `$env:OPENAI_API_KEY="sk-..."`),
+then add `--ai my-requests/ai-openai.json`. The key is read from the shell and never written to a file.
+
 Exit codes: 0 done, 2 done with security flags, 4 setup error.
 
 ## Ask questions about a report
