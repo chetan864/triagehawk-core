@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+Retention and deletion (nothing is deleted unless you run a purge with `--yes`):
+- **`triagehawk purge FOLDER --older-than DAYS`** lists TriageHawk report folders and `intake`
+  requests files older than DAYS; `--yes` deletes them. Only TriageHawk's own files go (reports:
+  `triage.json`, `triage.csv`, `report.html`, `dashboard.html`, `alerts.json`, `protected.enc`), only
+  where TriageHawk's `triage.json` marks the folder; other files and their folders stay; symbolic
+  links are never followed. `--logs` also removes add-ons log lines older than DAYS.
+  `TRIAGEHAWK_RETENTION_DAYS` gives a default period.
+- **Pro 0.7.0**: `triagehawk audit purge LOG --older-than DAYS` removes the oldest whole runs from
+  the audit log or chat log as one run from the start, never from the middle. A purge receipt on
+  line 1 and a purge record at the end of the chain keep `audit verify` working and catch an edited
+  or forged receipt; `audit verify` and `audit show` say what was removed and when. A broken log is
+  never purged. `triagehawk history STORE --purge-older-than DAYS` deletes history rows stored before
+  then (sqlite: secure delete and VACUUM; `.enc` stores need your key). Neither needs a licence key.
+  `TRIAGEHAWK_AUDIT_RETENTION_DAYS` gives a default for the audit purge. Pro now allows core < 0.8.
+
 ## 0.6.0 (2026-12-18)
 Enterprise add-ons (free core, every add-on off until `addons.json` turns it on):
 - **Intake from Slack, Jira, Confluence and SAP** (SAP Cloud for Customer tickets):

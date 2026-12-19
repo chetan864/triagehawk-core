@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-from . import __version__, alerts, ask as ask_mod, assist, plugins, providers, regions, rules as rules_mod
+from . import __version__, alerts, ask as ask_mod, assist, plugins, providers, regions, retention, rules as rules_mod
 from . import addons as addons_mod
 from .addons import ai_priority as ai_priority_mod, intake as addon_intake
 from .demo import write_research_sample, write_sample
@@ -271,6 +271,13 @@ def main(argv=None) -> int:
     rl.add_argument("--pack", choices=sorted(PACKS), help="print the rules with a pack on top")
     rl.add_argument("--region", choices=regions.CHOICES, type=str.upper, help="print the rules for a country")
 
+    pg = sub.add_parser("purge", help="delete reports and intake files older than N days (lists them first; --yes deletes)")
+    pg.add_argument("folder", help="folder that holds your TriageHawk reports, e.g. triagehawk-report or a reports folder")
+    pg.add_argument("--older-than", type=float, metavar="DAYS",
+                    help="age in days (default: TRIAGEHAWK_RETENTION_DAYS, if set)")
+    pg.add_argument("--logs", action="store_true", help="also remove add-ons log lines older than DAYS")
+    pg.add_argument("--yes", action="store_true", help="really delete; without it nothing is deleted")
+
     pro = plugins.load_pro()
     if pro is not None and hasattr(pro, "register"):
         pro.register(sub)
@@ -287,6 +294,12 @@ def main(argv=None) -> int:
                         a.key, a.addons, a.ai_priority, a.ai_priority_mode)
         if a.cmd == "intake":
             return _intake(a)
+        if a.cmd == "purge":
+            try:
+                return retention.run(a.folder, a.older_than, a.yes, logs=a.logs)
+            except (ValueError, FileNotFoundError) as e:
+                print(f"triagehawk: {e}", file=sys.stderr)
+                return 4
         if a.cmd == "addons":
             if a.example:
                 print(json.dumps(addons_mod.config.EXAMPLE, indent=2))

@@ -101,3 +101,14 @@ triagehawk run requests.csv --key team.key --history team.duckdb.enc
 triagehawk reveal triagehawk-report --key team.key --id r12
 ```
 You hold the key. TriageHawk never writes it anywhere. Keep a copy safe: without it the data can't be read.
+
+## Delete old data (retention)
+
+```
+triagehawk purge reports/ --older-than 180            # see what would go
+triagehawk purge reports/ --older-than 180 --yes      # delete old reports and intake files
+triagehawk audit purge decisions.jsonl --older-than 365 --yes      # Pro: oldest audit records
+triagehawk history team.db --purge-older-than 365 --yes            # Pro: old history rows
+```
+Nothing is deleted without `--yes`. Only files TriageHawk wrote are touched, and the audit log's
+hash chain still verifies after a purge. Stop any run or chat that writes a log before purging it.

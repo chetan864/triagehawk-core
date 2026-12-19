@@ -253,6 +253,35 @@ through the injection guard, labels the answer "AI suggestion, unverified" and l
 data key, a store ending `.enc` is encrypted at rest (AES-256-GCM, needs `pip install cryptography`)
 and the real names and full text are sealed in protected.enc, readable only with your key.
 
+## Retention and deletion
+
+TriageHawk deletes nothing on its own. Reports, intake files and logs stay until you remove them,
+so you decide how long they are kept (your own retention policy comes first).
+
+```
+triagehawk purge reports/ --older-than 180          # lists what would go; deletes nothing
+triagehawk purge reports/ --older-than 180 --yes    # deletes it
+triagehawk purge reports/ --older-than 365 --logs --yes   # also trims add-ons log lines
+```
+
+* **Reports**: only TriageHawk's own files go (`triage.json`, `triage.csv`, `report.html`,
+  `dashboard.html`, `alerts.json`, `protected.enc`), only in folders whose `triage.json` TriageHawk
+  wrote. Other files stay, and so does a folder that still holds them. A folder's age is the time
+  its newest TriageHawk file was written.
+* **Intake files**: a `.jsonl` file that `triagehawk intake` wrote (every line a Slack, Jira,
+  Confluence or SAP request) is deleted whole when older than the period. Your own files are not.
+* **Add-ons log**, only with `--logs`: lines of `addons-log.jsonl` older than the period are removed.
+  It holds counts and reasons, never request text.
+* Symbolic links are never followed. `TRIAGEHAWK_RETENTION_DAYS` gives a default for `--older-than`.
+  Deleting a file does not wipe it from backups or snapshots.
+* **Pro**: `triagehawk audit purge decisions.jsonl --older-than DAYS` removes the oldest whole runs
+  from the audit log (or chat log) and keeps the hash chain verifiable: a purge receipt on line 1
+  says where the kept records chain on from, and a purge record at the end of the chain names the
+  receipt, so an edited receipt or a further cut breaks `audit verify`. Records in the middle are
+  never removed. `triagehawk history STORE --purge-older-than DAYS` deletes history rows stored
+  before then (sqlite overwrites the freed space and compacts the file; `.enc` stores need your
+  key). Both list first and change nothing without `--yes`, and neither needs a licence key.
+
 ## Free core and Pro
 
 This is the free core (MIT). TriageHawk Pro (history, audit log, chat and data key) plugs in through a separate
