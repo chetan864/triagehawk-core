@@ -14,7 +14,7 @@
 | A spreadsheet cell starting with = + - @ | Prefixed so Excel won't run it | test_core |
 | HTML or script in request text | Escaped; pages have a strict Content-Security-Policy and no JavaScript | test_discover_dashboard |
 | Emails, phones, cards, Aadhaar, PAN in text | Masked in every output unless --show-pii | test_discover_dashboard |
-| Missing or duplicate ids, empty rows, BOM, huge files | Auto ids, -2/-3 suffixes, 20 MB and 5000-character limits | test_core |
+| Missing or duplicate ids, empty rows, BOM, huge files | Auto ids, -2/-3 suffixes, CSV and JSONL read a line at a time up to 2 GB, JSON up to 20 MB, 5000-character limit | test_core, test_scale |
 | Dates in several formats or not dates at all | Read where possible, ignored otherwise | test_discover_dashboard |
 | AI model replies with extra keys, links, or a jailbreak claim | Reply thrown away; rules keep the result | test_ai_report_cli |
 | A model URL on the public internet | Refused unless allow_remote is true and it is https | test_ai_report_cli |

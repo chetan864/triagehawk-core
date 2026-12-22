@@ -1,6 +1,19 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.7.1 (2026-12-22)
+Large request files (same results, much faster):
+- **Same-ask matching scales**: requests are no longer compared with every other request. Each
+  request is indexed by its rarest words, so only requests that could pass a same-ask rule are
+  compared, and requests with identical words are compared once. The groups are exactly the ones
+  the old every-pair comparison gives (checked against it on thousands of random files).
+  20,000 requests now take about 30 seconds and 0.4 GB (before: over 8 minutes, then out of memory).
+- **Big same-ask groups stay small in reports**: `same_as` lists the first 50 other ids; new fields
+  `group` (the group's first request), `group_size` and `same_as_more` (ids not listed) give the
+  rest. The report says "and N more". CSV gets `group` and `group_size` columns.
+- **CSV and JSONL are read a line at a time**, up to 2 GB (was 20 MB). JSON is still read whole and
+  stays at 20 MB; save it as JSONL for bigger files.
+
+## 0.7.0 (2026-12-19)
 Retention and deletion (nothing is deleted unless you run a purge with `--yes`):
 - **`triagehawk purge FOLDER --older-than DAYS`** lists TriageHawk report folders and `intake`
   requests files older than DAYS; `--yes` deletes them. Only TriageHawk's own files go (reports:

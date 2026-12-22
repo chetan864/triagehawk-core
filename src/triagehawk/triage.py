@@ -66,7 +66,7 @@ class Triaged:
     confidence: str           # high | low
     reasons: list = field(default_factory=list)
     security: list = field(default_factory=list)
-    same_as: list = field(default_factory=list)   # ids of the same ask
+    same_as: list = field(default_factory=list)   # ids of the same ask (the first SAME_AS_SHOWN of them)
     demand: int = 1                               # how many requests make the same ask
     ai: dict = field(default_factory=dict)        # what the opt-in AI assist suggested
     rank: int = 0
@@ -89,6 +89,9 @@ class Triaged:
     text_sha256: str = ""                         # SHA-256 of the cleaned request text, before any masking
     source_priority: str = ""                     # the source system's own priority (Jira, SAP); shown only
     ai_priority: dict = field(default_factory=dict)  # the opt-in AI priority add-on's suggestion or setting
+    group: str = ""                                # id of the first request in its same-ask group
+    group_size: int = 1                           # requests in its same-ask group, itself included
+    same_as_more: int = 0                         # same-ask ids left out of same_as (very big groups)
 
     def to_dict(self):
         return asdict(self)
@@ -360,10 +363,59 @@ def similar(a: set[str], b: set[str], threshold: float) -> bool:
     return (shared >= 3 and shared / small >= 0.6) or (shared >= 4 and shared / small >= 0.4)
 
 
+def _edge(ti, tj, a: set, b: set, threshold: float) -> bool:
+    """True when two requests are the same ask (the rule TriageHawk has always used)."""
+    if not a or not b:
+        return False
+    if ti.product != tj.product and "Unsure" not in (ti.product, tj.product):
+        return False
+    same_kind = ti.kind == tj.kind
+    if similar(a, b, threshold) and (same_kind or len(a & b) / len(a | b) >= threshold):
+        return True
+    # same area and same type of request, sharing 3+ specific words: a reworded repeat
+    return (same_kind and ti.product == tj.product != "Unsure"
+            and len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= 0.35)
+
+
+def _min_shared(n: int, m: int, threshold: float) -> int:
+    """Fewest shared words two requests of n <= m words need before any same-ask rule can hold.
+    0 when no rule can hold. Uses the same float tests as _edge, so it never rules out a real match."""
+    best = 0
+    for s in range(1, n + 1):  # Jaccard
+        if s / (n + m - s) >= threshold:
+            best = s
+            break
+    for s in range(3, n + 1):  # overlap with the shorter request (the loosest overlap rule)
+        if s / n >= 0.35:
+            best = s if not best else min(best, s)
+            break
+    return best
+
+
+SAME_AS_SHOWN = 50  # ids listed per request; a bigger group gives its size and a count of the rest
+
+
 def group_same_asks(items: list[Triaged], threshold: float) -> None:
-    """Union requests whose words overlap enough. Each gets demand = size of its group."""
-    words = [_words(t.text) for t in items]
-    parent = list(range(len(items)))
+    """Union requests whose words overlap enough. Each gets demand = size of its group.
+
+    Scales to large files: instead of comparing every pair, each request is indexed by its rarest
+    words (prefix filtering), so only requests that could pass a same-ask rule are compared.
+    The groups are exactly the ones a full pairwise comparison gives."""
+    all_words = [_words(t.text) for t in items]
+    n_all = len(items)
+    # Requests with the same words, area and type always join each other and match the same
+    # requests, so each such set is compared once, through its first request.
+    first_of: dict = {}
+    rep = list(range(n_all))
+    for i, w in enumerate(all_words):
+        if w:
+            sig = (frozenset(w), items[i].product, items[i].kind)
+            rep[i] = first_of.setdefault(sig, i)
+    uniq = [i for i in range(n_all) if rep[i] == i]
+    words = [all_words[i] for i in uniq]
+    sub_items = [items[i] for i in uniq]
+    n_items = len(uniq)
+    parent = list(range(n_items))
 
     def find(i):
         while parent[i] != i:
@@ -371,27 +423,73 @@ def group_same_asks(items: list[Triaged], threshold: float) -> None:
             i = parent[i]
         return i
 
-    for i in range(len(items)):
-        for j in range(i + 1, len(items)):
-            a, b = words[i], words[j]
-            if not a or not b:
-                continue
-            if items[i].product != items[j].product and "Unsure" not in (items[i].product, items[j].product):
-                continue
-            same_kind = items[i].kind == items[j].kind
-            if similar(a, b, threshold) and (same_kind or len(a & b) / len(a | b) >= threshold):
-                parent[find(j)] = find(i)
-            elif (same_kind and items[i].product == items[j].product != "Unsure"
-                  and len(a & b) >= 3 and len(a & b) / min(len(a), len(b)) >= 0.35):
-                # same area and same type of request, sharing 3+ specific words: a reworded repeat
-                parent[find(j)] = find(i)
+    df: dict[str, int] = {}
+    for w in words:
+        for x in w:
+            df[x] = df.get(x, 0) + 1
+    # rarest words first; a pair that can match must share a word in both prefixes
+    toks = [sorted(w, key=lambda x: (df[x], x)) for w in words]
+    sizes = sorted({len(w) for w in words if w})
+    need_cache: dict[tuple[int, int], int] = {}
+
+    def need(n, m):
+        k = (n, m)
+        if k not in need_cache:
+            need_cache[k] = _min_shared(n, m, threshold)
+        return need_cache[k]
+
+    def probe_need(m):  # loosest need against any shorter-or-equal request
+        vals = [need(n, m) for n in sizes if n <= m and need(n, m)]
+        return min(vals) if vals else 0
+
+    probe_cache: dict[int, int] = {}
+    # word -> size of the indexed request -> requests; a word at position p of a request of size m
+    # can only lead to a partner of size n when p is inside the prefix that size pair needs
+    index: dict[str, dict[int, list[int]]] = {}
+    order = sorted((i for i in range(n_items) if words[i]), key=lambda i: (len(words[i]), i))
+    for i in order:
+        m = len(words[i])
+        if m not in probe_cache:
+            probe_cache[m] = probe_need(m)
+        pn = probe_cache[m]
+        if pn:
+            seen: set[int] = set()
+            ri = find(i)
+            for p, x in enumerate(toks[i][:m - pn + 1]):
+                for n, lst in index.get(x, {}).items():
+                    L = need(n, m)
+                    if not L or p > m - L:
+                        continue
+                    for j in lst:
+                        if j in seen:
+                            continue
+                        seen.add(j)
+                        rj = find(j)
+                        if rj == ri:
+                            continue  # already in one group: another link changes nothing
+                        lo, hi = (j, i) if j < i else (i, j)
+                        if _edge(sub_items[lo], sub_items[hi], words[lo], words[hi], threshold):
+                            parent[rj] = ri
+        inn = need(m, m)
+        if inn:
+            for x in toks[i][:m - inn + 1]:
+                index.setdefault(x, {}).setdefault(m, []).append(i)
+
+    pos = {u: k for k, u in enumerate(uniq)}
+    root_of = [find(pos[rep[i]]) for i in range(n_all)]
     groups: dict[int, list[int]] = {}
-    for i in range(len(items)):
-        groups.setdefault(find(i), []).append(i)
+    for i in range(n_all):
+        groups.setdefault(root_of[i], []).append(i)
     for members in groups.values():
         customers = {(items[i].customer or items[i].id).lower() for i in members}
+        ids = [items[j].id for j in members]
         for i in members:
-            items[i].same_as = [items[j].id for j in members if j != i]
+            me = items[i].id
+            others = [x for x in ids[:SAME_AS_SHOWN + 1] if x != me][:SAME_AS_SHOWN]
+            items[i].same_as = others
+            items[i].same_as_more = len(ids) - 1 - len(others)
+            items[i].group = ids[0]
+            items[i].group_size = len(ids)
             items[i].demand = len(customers)
 
 
@@ -419,14 +517,19 @@ def rank(items: list[Triaged]) -> list[Triaged]:
     return items
 
 
+def group_key(t) -> str:
+    """One value per same-ask group: its first request's id (the request's own id when ungrouped)."""
+    return t.group or t.id
+
+
 def by_hawk(items: list[Triaged]) -> dict[str, list[Triaged]]:
     """Creative work people build or decide, per Hawk or area: the candidates for each."""
     out: dict[str, list[Triaged]] = {}
     seen: set[str] = set()
     for t in items:
-        if t.route not in ("engineers", "experts") or t.id in seen:
+        if t.route not in ("engineers", "experts") or group_key(t) in seen:
             continue
-        seen.update(t.same_as)
+        seen.add(group_key(t))
         out.setdefault(t.product, []).append(t)
     return out
 
@@ -444,5 +547,5 @@ def summary(items: list[Triaged]) -> dict:
         "flagged": sum(1 for t in items if t.security),
         "low_confidence": sum(1 for t in items if t.confidence == "low"),
         "experts": sum(1 for t in items if t.route == "experts"),
-        "unique_asks": len({min([t.id] + t.same_as) for t in items}),
+        "unique_asks": len({group_key(t) for t in items}),
     }

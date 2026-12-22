@@ -35,11 +35,13 @@ class AlertError(Exception):
 def top_asks(rows: list[dict], n: int) -> list[dict]:
     """The first n different asks (repeat asks merged), leaving out held and not-a-request rows.
     `rows` are request dicts as triage.json holds them, in rank order."""
-    out, seen = [], set()
+    out, seen, groups = [], set(), set()
     for r in sorted(rows, key=lambda x: x.get("rank", 0)):
-        if r.get("route") in ("review", "skip") or r.get("id") in seen:
+        if r.get("route") in ("review", "skip") or r.get("id") in seen or (r.get("group") and r.get("group") in groups):
             continue
         seen.update([r.get("id"), *r.get("same_as", [])])
+        if r.get("group"):
+            groups.add(r.get("group"))
         out.append(r)
         if len(out) >= n:
             break

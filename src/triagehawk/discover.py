@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta
 from . import guard
 from .packs import KPI_LIBRARY
 from .rules import hits
-from .triage import _STOP
+from .triage import _STOP, group_key
 
 # Minutes a person spends on one request today, by route. Your own numbers go in
 # rules.json as "minutes": {...}. These defaults are estimates, not measurements.
@@ -34,10 +34,13 @@ GENERIC = {"need", "want", "like", "help", "work", "make", "using", "use", "time
 def roadmap(items) -> list[dict]:
     """One row per different ask (same-ask groups merged), engineers' and users' work only."""
     rows, seen = [], set()
+    members: dict[str, list] = {}
+    for o in items:
+        members.setdefault(group_key(o), []).append(o)
     for t in items:
         if t.id in seen or t.route in ("automate", "ai", "review", "skip"):
             continue
-        group = [t] + [o for o in items if o.id in t.same_as]
+        group = [t] + [o for o in members.get(group_key(t), []) if o is not t]
         seen.update(o.id for o in group)
         customers = sorted({(o.customer or o.id) for o in group}, key=str.lower)
         paying = {(o.customer or o.id).lower() for o in group if o.paying}
@@ -185,9 +188,9 @@ def ask_first(items) -> list[dict]:
     """Asks to understand before building, with the questions to ask (one row per different ask)."""
     seen, out = set(), []
     for t in items:
-        if t.route != "users" or t.id in seen:
+        if t.route != "users" or group_key(t) in seen:
             continue
-        seen.update([t.id, *t.same_as])
+        seen.add(group_key(t))
         out.append({"id": t.id, "customer": t.customer, "ask": t.problem, "questions": t.questions})
     return out
 

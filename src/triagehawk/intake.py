@@ -22,7 +22,8 @@ import json
 import os
 from dataclasses import asdict, dataclass, field
 
-MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_FILE_BYTES = 20 * 1024 * 1024        # a JSON file is read whole, so it stays small
+MAX_STREAM_BYTES = 2 * 1024 ** 3          # CSV and JSONL are read a line at a time
 MAX_TEXT = 5000
 TEXT_KEYS = ("text", "request", "message", "body", "description")
 
@@ -88,28 +89,14 @@ def _from_row(row: dict, n: int) -> Request | None:
     )
 
 
-def parse(text: str, fmt: str) -> list[Request]:
-    rows: list[dict]
-    lines: list[int] = []
+def _rows(fh, fmt: str):
+    """(row, line) pairs from an open CSV or JSONL file, one at a time."""
     if fmt == "csv":
-        reader = csv.DictReader(io.StringIO(text))
-        rows = []
+        reader = csv.DictReader(fh)
         for r in reader:
-            rows.append(r)
-            lines.append(reader.line_num)
-    elif fmt == "json":
-        try:
-            data = json.loads(text)
-        except ValueError as e:
-            raise IntakeError(f"not valid JSON: {e}") from None
-        if isinstance(data, dict):
-            data = data.get("requests", [])
-        if not isinstance(data, list):
-            raise IntakeError("JSON must be a list of requests, or {\"requests\": [...]}")
-        rows = [r for r in data if isinstance(r, dict)]
-    elif fmt == "jsonl":
-        rows = []
-        for i, line in enumerate(text.splitlines(), 1):
+            yield r, reader.line_num
+    else:
+        for i, line in enumerate(fh, 1):
             if not line.strip():
                 continue
             try:
@@ -117,12 +104,12 @@ def parse(text: str, fmt: str) -> list[Request]:
             except ValueError:
                 raise IntakeError(f"line {i} is not valid JSON") from None
             if isinstance(obj, dict):
-                rows.append(obj)
-                lines.append(i)
-    else:
-        raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
+                yield obj, i
+
+
+def _collect(pairs) -> list[Request]:
     out, seen = [], set()
-    for n, row in enumerate(rows, 1):
+    for n, (row, line) in enumerate(pairs, 1):
         req = _from_row(row, n)
         if req is None:
             continue
@@ -131,20 +118,47 @@ def parse(text: str, fmt: str) -> list[Request]:
             req.id, k = f"{base}-{k}", k + 1
         seen.add(req.id)
         req.row = len(out) + 1
-        req.line = lines[n - 1] if n - 1 < len(lines) else 0
+        req.line = line
         out.append(req)
     return out
+
+
+def parse(text: str, fmt: str) -> list[Request]:
+    if fmt in ("csv", "jsonl"):
+        return _collect(_rows(io.StringIO(text), fmt))
+    if fmt != "json":
+        raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
+    try:
+        data = json.loads(text)
+    except ValueError as e:
+        raise IntakeError(f"not valid JSON: {e}") from None
+    if isinstance(data, dict):
+        data = data.get("requests", [])
+    if not isinstance(data, list):
+        raise IntakeError("JSON must be a list of requests, or {\"requests\": [...]}")
+    return _collect((r, 0) for r in data if isinstance(r, dict))
 
 
 def load(path: str) -> list[Request]:
     if not os.path.isfile(path):
         raise IntakeError(f"file not found: {path}")
-    if os.path.getsize(path) > MAX_FILE_BYTES:
-        raise IntakeError("file is larger than 20 MB; split it")
     ext = os.path.splitext(path)[1].lower().lstrip(".")
-    with open(path, encoding="utf-8-sig") as f:
-        text = f.read()
-    reqs = parse(text, {"ndjson": "jsonl"}.get(ext, ext))
+    fmt = {"ndjson": "jsonl"}.get(ext, ext)
+    size = os.path.getsize(path)
+    if fmt in ("csv", "jsonl"):
+        if size > MAX_STREAM_BYTES:
+            raise IntakeError("file is larger than 2 GB; split it")
+        with open(path, encoding="utf-8-sig") as f:
+            reqs = _collect(_rows(f, fmt))
+    elif fmt == "json":
+        if size > MAX_FILE_BYTES:
+            raise IntakeError("JSON file is larger than 20 MB; save it as JSONL (one request per line) "
+                              "to read up to 2 GB, or split it")
+        with open(path, encoding="utf-8-sig") as f:
+            text = f.read()
+        reqs = parse(text, fmt)
+    else:
+        raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
     if not reqs:
         raise IntakeError("no requests with text found")
     return reqs

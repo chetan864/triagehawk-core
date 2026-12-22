@@ -17,7 +17,7 @@ from .triage import ROUTES, by_hawk, summary
 
 CSV_COLS = ["rank", "label", "score", "impact", "effort", "id", "customer", "source", "product", "kind",
             "lane", "route", "problem", "kpi", "baseline", "demand", "same_as", "confidence", "security", "text",
-            "row", "source_line", "pii_masked", "held", "source_priority", "ai_priority"]
+            "row", "source_line", "pii_masked", "held", "source_priority", "ai_priority", "group", "group_size"]
 
 SHORT_ROUTE = {"automate": "routine: a script or template", "ai": "routine: an AI drafts, a person checks",
                "engineers": "creative: engineers build or fix it", "users": "creative: talk to users first",
@@ -93,7 +93,7 @@ def build_trail(t, total: int, input_name: str = "", shown: bool = False) -> lis
         {"stage": "Scan", "text": scan},
         {"stage": "Problem and KPI", "text": prob},
         {"stage": "Route", "text": SHORT_ROUTE.get(t.route, t.route)},
-        {"stage": "Merge", "text": (f"same ask as {', '.join(t.same_as)}; asked by {t.demand} customer(s)"
+        {"stage": "Merge", "text": (f"same ask as {same_text(t)}; asked by {t.demand} customer(s)"
                                     if t.same_as else "no repeat ask")},
         {"stage": "Score", "text": f"impact {t.impact} ÷ effort {t.effort} × 10 = {t.score} → {verdict}"},
         {"stage": "Rank", "text": f"rank {t.rank} of {total}"},
@@ -135,13 +135,19 @@ def to_json(items, meta: dict, disc: dict | None = None) -> dict:
     return out
 
 
+def same_text(t) -> str:
+    """The same-ask ids, with a count of the rest for a very big group."""
+    more = getattr(t, "same_as_more", 0)
+    return ", ".join(t.same_as) + (f" and {more:,} more" if more else "")
+
+
 def write_csv(path: str, items) -> None:
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(CSV_COLS)
         for t in items:
             d = t.to_dict()
-            d["same_as"] = " ".join(t.same_as)
+            d["same_as"] = " ".join(t.same_as) + (f" (+{t.same_as_more:,} more)" if t.same_as_more else "")
             d["security"] = "; ".join(s["title"] for s in t.security)
             d["source_line"] = t.line or ""
             d["pii_masked"] = _pii_text(t.pii)
@@ -201,7 +207,7 @@ def write_html(path: str, items, meta: dict) -> None:
         ai = "<div class='why'>AI suggested problem and KPI</div>" if t.ai.get("used") else ""
         if t.ai_priority.get("state") in ("suggested", "applied"):
             ai += f"<div class='why'>{_e(ai_priority_text(t))}</div>"
-        same = f"<div class='why'>Same ask as: {_e(', '.join(t.same_as))}</div>" if t.same_as else ""
+        same = f"<div class='why'>Same ask as: {_e(same_text(t))}</div>" if t.same_as else ""
         trail = "".join(f"<li><b>{_e(x['stage'])}:</b> {_e(x['text'])}</li>" for x in t.trail)
         fired = "".join(f"<li>{_e(r)}</li>" for r in t.reasons)
         trail = (f"<details class='trail'><summary>Trail</summary><ol>{trail}"
