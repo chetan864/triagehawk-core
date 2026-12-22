@@ -1,7 +1,7 @@
 # TriageHawk: the Cursor for product managers
 
-**Every customer request gets a problem and a number before anyone works on it.**
-TriageHawk helps teams decide what to build next.
+**Know which customer request to build next, and why.**
+Stop arguing in planning about which ask matters: you get a ranked list where every request has a problem, a number that proves it is fixed, and a reason for its place.
 
 TriageHawk reads customer requests (mail, LinkedIn, call notes) from a file and gives each one:
 
