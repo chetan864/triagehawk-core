@@ -271,6 +271,8 @@ def main(argv=None) -> int:
     rl.add_argument("--pack", choices=sorted(PACKS), help="print the rules with a pack on top")
     rl.add_argument("--region", choices=regions.CHOICES, type=str.upper, help="print the rules for a country")
 
+    from .server import setup as api_setup
+    api_setup(sub)
     pg = sub.add_parser("purge", help="delete reports and intake files older than N days (lists them first; --yes deletes)")
     pg.add_argument("folder", help="folder that holds your TriageHawk reports, e.g. triagehawk-report or a reports folder")
     pg.add_argument("--older-than", type=float, metavar="DAYS",
@@ -294,6 +296,8 @@ def main(argv=None) -> int:
                         a.key, a.addons, a.ai_priority, a.ai_priority_mode)
         if a.cmd == "intake":
             return _intake(a)
+        if a.cmd == "api":
+            return a.fn(a)
         if a.cmd == "purge":
             try:
                 return retention.run(a.folder, a.older_than, a.yes, logs=a.logs)

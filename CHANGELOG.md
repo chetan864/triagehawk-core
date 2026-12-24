@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 (2026-12-24)
+
+- **Private HTTP API**: `triagehawk api` lets your own systems use TriageHawk. It listens only on this computer unless you choose
+  otherwise, needs a token, describes itself at `/openapi.json`, and writes no log of requests. No new dependencies.
+
 ## 0.7.1 (2026-12-22)
 Large request files (same results, much faster):
 - **Same-ask matching scales**: requests are no longer compared with every other request. Each

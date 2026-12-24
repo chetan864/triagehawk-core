@@ -152,6 +152,23 @@ Any OpenAI model name works in `model`. Optional: `"reasoning_effort": "low"` (l
 without it). This sends masked, fenced text to OpenAI, so use it only where that is approved;
 `--dry-run` checks these settings and the key without calling the model.
 
+## Use it from your own systems (API)
+
+```
+triagehawk api
+```
+
+This starts a private API on your own computer and prints its token. From any language:
+
+```
+curl http://127.0.0.1:8706/v1/triage \
+  -H "Authorization: Bearer YOUR-TOKEN" -H "Content-Type: application/json" \
+  -d '{"region": "IN", "requests": [{"id": "1", "customer": "Acme", "text": "The export takes 3 hours every day and we miss our deadline"}, {"id": "2", "customer": "Beta", "text": "Please add dark mode"}]}'
+```
+
+It listens only on your computer unless you choose otherwise, and writes no log of requests. `/openapi.json` describes every call.
+[All the calls, a beginner guide and a runbook](https://chetan864.github.io/api.html#triagehawk)
+
 ## Security
 
 Customer requests are written by anyone, so TriageHawk treats every one as untrusted data:
