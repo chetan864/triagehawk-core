@@ -158,7 +158,7 @@ without it). This sends masked, fenced text to OpenAI, so use it only where that
 triagehawk api
 ```
 
-This starts a private API on your own computer and prints its token. From any language:
+This starts an open API on your own computer and prints its token. From any language:
 
 ```
 curl http://127.0.0.1:8706/v1/triage \

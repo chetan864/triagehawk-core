@@ -1,4 +1,4 @@
-"""`triagehawk api`: rank customer requests from your help desk or CRM, over a private HTTP API.
+"""`triagehawk api`: rank customer requests from your help desk or CRM, over an HTTP API you run yourself.
 
 Rules only: it calls no AI model. Names and personal data are masked in every answer."""
 from __future__ import annotations
@@ -38,6 +38,6 @@ ROUTES = [
 
 
 def setup(sub):
-    p = sub.add_parser("api", help="run a private HTTP API, so your own systems can use TriageHawk")
+    p = sub.add_parser("api", help="run an HTTP API on this computer, so your own systems can use TriageHawk")
     add_arguments(p, 8706)
     p.set_defaults(fn=lambda a: serve("triagehawk", __version__, ROUTES, a, (IntakeError, rules_mod.RulesError)))
