@@ -1,5 +1,9 @@
 # TriageHawk: the Cursor for product managers
 
+[Website](https://chetan864.github.io/triagehawk/) · [How to use it](https://chetan864.github.io/triagehawk/how-to.html) · [Runbooks](https://chetan864.github.io/triagehawk/runbooks.html) · [Plans](https://chetan864.github.io/triagehawk/#pricing)
+
+**Features:** [Try it](https://chetan864.github.io/triagehawk/demo/try.html) · [Dashboard demo](https://chetan864.github.io/triagehawk/demo/dashboard.html) · [All features](https://chetan864.github.io/triagehawk/#features)
+
 **Know which customer request to build next, and why.**
 Stop arguing in planning about which ask matters: you get a ranked list where every request has a problem, a number that proves it is fixed, and a reason for its place.
 
