@@ -166,7 +166,8 @@ curl http://127.0.0.1:8706/v1/triage \
   -d '{"region": "IN", "requests": [{"id": "1", "customer": "Acme", "text": "The export takes 3 hours every day and we miss our deadline"}, {"id": "2", "customer": "Beta", "text": "Please add dark mode"}]}'
 ```
 
-It listens only on your computer unless you choose otherwise, and writes no log of requests. `/openapi.json` describes every call.
+It listens only on your computer unless you choose otherwise. `/openapi.json` describes every call. With `--keys` each app gets
+its own token, allowed calls, speed limit and end date. Long work can run in the background: send `Prefer: respond-async`.
 [All the calls, a beginner guide and a runbook](https://chetan864.github.io/api.html#triagehawk)
 
 ## Security
