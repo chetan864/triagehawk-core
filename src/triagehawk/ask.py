@@ -197,7 +197,7 @@ def _has_key(t: str, key: str) -> bool:
 
 
 def _items(d: dict) -> list[dict]:
-    items = []
+    items, alone = [], []
     for r in d["requests"]:
         key = _fold(str(r.get("id", ""))).strip()
         trail = "\n".join(f"  {x['stage']}: {x['text']}" for x in r.get("trail", []))
@@ -207,6 +207,8 @@ def _items(d: dict) -> list[dict]:
              + (f"\nTrail:\n{trail}" if trail else ""))
         if len(key) >= 2 and not key.isdigit():
             items.append({"key": key, "a": a})
+        elif key:                                  # a plain number is an id only when it's the whole question
+            alone.append({"key": key, "a": a, "alone": True})
     by_area: dict[str, list] = {}
     for r in d["requests"]:
         if r.get("product") and r.get("product") != "Unsure" and r.get("route") not in ("review", "skip"):
@@ -217,7 +219,7 @@ def _items(d: dict) -> list[dict]:
             items.append({"key": key, "a": f"{area}: {_n(len(rows), 'request')}.\n" +
                           "\n".join("• " + _row(r) for r in rows[:8])})
     items.sort(key=lambda x: -len(x["key"]))   # longest first, so "r12" wins over "r1"
-    return items
+    return alone + items
 
 
 def table(d: dict) -> dict:
@@ -233,7 +235,7 @@ def match(tab: dict, text: str) -> dict:
     """Pick the answer for a question. The dashboard's script does exactly the same."""
     t = _fold(text)
     for it in tab["items"]:
-        if it["key"] and _has_key(t, it["key"]):
+        if it["key"] and (t.strip() == it["key"] if it.get("alone") else _has_key(t, it["key"])):
             return {"kind": "item", "key": it["key"], "text": it["a"]}
     best, score = None, 0
     for it in tab["intents"]:
@@ -263,7 +265,7 @@ function fold(s){return ' '+String(s||'').toLowerCase().replace(/[^a-z0-9%.\- ]+
 function hasKey(t,k){var i=t.indexOf(k);while(i>=0){var a=t.charAt(i-1),b=t.charAt(i+k.length);
  if(!/[a-z0-9]/.test(a)&&!/[a-z0-9]/.test(b))return true;i=t.indexOf(k,i+1);}return false;}
 function match(text){var t=fold(text),i,j;
- for(i=0;i<T.items.length;i++){if(T.items[i].key&&hasKey(t,T.items[i].key))return T.items[i].a;}
+ for(i=0;i<T.items.length;i++){if(T.items[i].key&&(T.items[i].alone?t.trim()===T.items[i].key:hasKey(t,T.items[i].key)))return T.items[i].a;}
  var best=null,score=0;for(i=0;i<T.intents.length;i++){var s=0;for(j=0;j<T.intents[i].kw.length;j++){if(t.indexOf(T.intents[i].kw[j])>=0)s++;}
  if(s>score){best=T.intents[i];score=s;}}return best?best.a:T.help;}
 function chatCmd(text){var q=String(text).replace(/[^A-Za-z0-9 ?.,'%#:_\/-]+/g,' ').replace(/\s+/g,' ').trim().slice(0,300);

@@ -139,17 +139,56 @@ def _product(folded: str, req: Request, rules: dict) -> tuple[str, list[str]]:
 _IF_FAILS = re.compile(r"\b(?:when|whenever|if|once|after)\b[^.,;!?]{0,40}?\b(?:fails|failed|failing|failure|failures|breaks|errors?)\b")
 
 
+# "no bug here", "nothing is broken", "doesn't crash any more", "the crash is fixed now": good news, not a fault
+_NO = r"(?:no|not|nothing|never|none|without|zero|\w+n['\u2019]?t)"
+_FIXED = re.compile(r"[^.,;!?]{0,30}?(?:\b(?:is|was|are|were|has been|have been|been|now|got|stays?) (?:now |all )?(?:fixed|resolved|solved|gone|sorted)\b"
+                    r"|\b(?:any ?more|no longer|no more)\b)")
+# "we cannot log in", "I could not export the report": something that should work doesn't
+_CANT = re.compile(r"\b(?:cannot|can not|can['\u2019]?t|could not|couldn['\u2019]?t|unable to|not able to|won['\u2019]?t)\s+(?:even\s+|now\s+)?"
+                   r"(?!find|see how|see why|figure|understand|wait|recommend|thank|afford|decide|tell|say|believe|remember|join|attend|make it|be\b|do without|live)"
+                   r"([a-z]+(?: in\b)?)")
+
+
+def _real_faults(plain: str, phrases) -> list[str]:
+    """The fault words that are there and aren't turned round by a "no" just before or a "fixed" just after."""
+    from .rules import phrase_rx
+    out = []
+    for p in hits(plain, phrases):
+        own_no = re.search(r"\b" + _NO + r"\b", p.lower()) is not None
+        for m in phrase_rx(p).finditer(plain):
+            before = re.split(r"[.,;!?]|\bbut\b", plain[max(0, m.start() - 60):m.start()])[-1]
+            if not own_no and re.search(r"\b" + _NO + r"\b(?:\W+\w+){0,3}\W*$", before):
+                continue
+            if _FIXED.match(plain, m.end()) or re.search(r"\bno longer(?:\W+\w+){0,2}\W*$", before):
+                continue
+            out.append(p)
+            break
+    return out
+
+
+GOOD_NEWS = "good news: it says a problem is not there or is fixed"
+
+
 def _kind(folded: str, rules: dict) -> tuple[str, dict, list[str]]:
     kinds = rules["kinds"]
     plain = _IF_FAILS.sub(" ", folded)
+    good_news = False
     order = kind_order(rules)
     best, best_n, best_hits = None, 0, []
     for name in order:
-        h = hits(plain if name == "bug" else folded, kinds[name].get("phrases", []))
+        if name == "bug":
+            words = kinds[name].get("phrases", [])
+            h = _real_faults(plain, words)
+            good_news = not h and bool(hits(plain, words))
+            cant = _CANT.search(plain)
+            if cant and not h:
+                h = [cant.group(0)]
+        else:
+            h = hits(folded, kinds[name].get("phrases", []))
         if len(h) > best_n:
             best, best_n, best_hits = name, len(h), h
     if best is None:
-        return "other", rules["default_kind"], ["no problem type matched"]
+        return "other", rules["default_kind"], [GOOD_NEWS if good_news else "no problem type matched"]
     return best, kinds[best], [f"type: {kinds[best].get('label', best)} (" + ", ".join(best_hits[:3]) + ")"]
 
 
@@ -295,6 +334,8 @@ def triage_one(req: Request, rules: dict) -> Triaged:
     if why_e:
         reasons.append(why_e)
     noise = hits(folded, rules.get("not_a_request", []))
+    if GOOD_NEWS in why_k and not (urgent or req.votes or product != "Unsure" and "?" in folded):
+        noise = noise or ["good news"]
     if noise and kind == "other" and not guard.is_blocking(findings):
         lane, route, impact = "none", "skip", 1
         reasons = why_p + why_k + [f"not a request: nothing to build ({', '.join(noise[:2])})"]

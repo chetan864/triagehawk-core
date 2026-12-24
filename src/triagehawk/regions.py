@@ -76,7 +76,7 @@ PHI = [
     ("health_id", r"(?P<k>\b(?i:nhs(?: number| no\.?)?|abha(?: number| id| no\.?)?|member id|insurance id|"
                   r"policy (?:no\.?|number)|medicare (?:no\.?|number)|medicaid id)\s*[:#]?\s*)"
                   r"(?=[A-Za-z0-9 -]*\d)[A-Za-z0-9][A-Za-z0-9 -]{3,18}[A-Za-z0-9]"),
-    ("patient_name", r"(?P<k>\b(?i:patient(?: name)?|pt\.?)(?:\s*[:-]\s*|\s+(?i:named|called)\s+|\s+(?=" + _TITLE + r"))"
+    ("patient_name", r"(?P<k>\b(?i:patient(?: name)?|pt\.?)(?:\s*[:-]\s*|\s+(?i:named|called)\s+|\s+(?=" + _TITLE + r")|\s+(?=[A-Z][a-z]+\s+[A-Z][a-z]+\b(?!\s+(?:page|screen|app|form|module|report)))(?!Portal|Record|Management|Data|Intake|Billing))"
                      + _TITLE + r"?)" + _NAME),
     ("diagnosis", r"(?P<k>\b(?:(?i:diagnosed with|suffering from|treated for|medical history of|past history of)\s+|"
                   r"(?i:dx|icd(?:-?10)?(?: code)?)\s*[:-]?\s*|(?i:diagnosis)\s*[:-]\s*))"

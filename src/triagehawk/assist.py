@@ -81,11 +81,11 @@ def parse(reply: str, canary: str, products: list[str], kinds: list[str]) -> Sug
     return Suggestion(True, product or "Unsure", kind, problem, kpi)
 
 
-def ask(provider, text: str, products: list[str], kinds: list[str], region=None) -> Suggestion:
+def ask(provider, text: str, products: list[str], kinds: list[str], region=None, customer: str = "") -> Suggestion:
     if guard.is_blocking(guard.scan_input(text)):
         return Suggestion(False, why="request looked like an injection; not sent to the AI")
     canary, nonce = guard.new_canary(), guard.new_nonce()
-    masked, _ = guard.mask_pii(guard.clean(text)[0], region)
+    masked, _ = guard.mask_pii(guard.mask_name(guard.clean(text)[0], customer, "[customer]"), region)
     system = guard.harden_system(
         SYSTEM.format(products=", ".join(products), kinds=", ".join(kinds)), canary, nonce)
     user = guard.fence("CUSTOMER REQUEST", masked, nonce)
@@ -119,7 +119,7 @@ def apply(items, provider, rules, limit: int = 50) -> int:
             t.ai = {"used": False, "why": f"over the limit of {limit} AI calls; rules only"}
             continue
         calls += 1
-        s = ask(provider, t.text, products, kinds, rules.get("region"))
+        s = ask(provider, t.text, products, kinds, rules.get("region"), t.customer)
         t.ai = s.to_dict()
         if not s.ok:
             continue

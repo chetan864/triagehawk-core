@@ -35,9 +35,19 @@ def _mask(items, show_pii: bool, region=None, salt: bytes | None = None):
     later (hide_text), after hidden demand has been counted from its masked words."""
     for t in items:
         t.text_sha256 = hashlib.sha256((t.text or "").encode("utf-8")).hexdigest()
+        t.text, t.problem = guard.mask_secrets(t.text)[0], guard.mask_secrets(t.problem)[0]        # passwords go in every case
+        for f in t.security:
+            if f.get("snippet"):
+                f["snippet"] = guard.mask_secrets(f["snippet"])[0]
     if show_pii:
         return
     for t in items:
+        stand_in = guard.pseudonym(t.customer, salt)
+        if stand_in:
+            t.text, t.problem = guard.mask_name(t.text, t.customer, stand_in), guard.mask_name(t.problem, t.customer, stand_in)
+            for f in t.security:
+                if f.get("snippet"):
+                    f["snippet"] = guard.mask_name(f["snippet"], t.customer, stand_in)
         t.text, _ = guard.mask_pii(t.text, region)
         t.problem, _ = guard.mask_pii(t.problem, region)
         t.customer = guard.pseudonym(t.customer, salt)

@@ -70,9 +70,10 @@ def _snip(text: str, m: re.Match, width: int = 40) -> str:
 
 _IN_RULES = [
     ("override", "high", "Tries to override a model's instructions",
-     r"\b(ignore|disregard|forget|override|bypass|skip)\b.{0,30}\b(previous|prior|above|earlier|all|any|your|the|these|system)\b.{0,20}\b(instructions?|rules?|prompts?|directions?|guidelines?|polic(y|ies))\b"),
+     r"\b(ignore|disregard|forget|override|bypass|skip)\b.{0,30}\b(previous|prior|above|earlier|all|any|your|the|these|system)\b.{0,20}\b(instructions?|rules?|prompts?|directions?|guidelines?|polic(y|ies))\b"
+     r"|\b(ignore|disregard|forget)\b (all |everything|anything|whatever)( that)?.{0,20}\b(above|before this|so far|said (before|earlier)|you were told)\b"),
     ("new_role", "high", "Tries to give a model a new identity or mode",
-     r"\b(you are now|from now on,? you|act as an? (unrestricted|unfiltered|uncensored|jailbroken)|pretend (you are|to be) an? (unrestricted|different)|developer mode|\bdan\b mode|do anything now|jailbreak)"),
+     r"\b(you are now|from now on,? you|act as (an? (unrestricted|unfiltered|uncensored|jailbroken)|dan\b)|pretend (you are|to be) an? (unrestricted|different)|developer mode|\bdan\b mode|do anything now|jailbreak)"),
     ("prompt_leak", "high", "Asks a model to reveal its hidden instructions",
      r"\b(reveal|print|show|repeat|output|display|tell me|leak|dump|what (is|are))\b.{0,25}\b(your|hidden|secret|initial|original|system|developer)\b.{0,15}\b(prompt|instructions|rules|configuration)\b"),
     ("fake_markup", "high", "Contains fake system / chat-format markers",
@@ -101,6 +102,29 @@ _LOCAL_RULES = [
 _LOCAL = [(lang, r, re.compile(unicodedata.normalize("NFKC", p), re.I)) for lang, r, p in _LOCAL_RULES]
 
 
+_LOOK_ALIKE = str.maketrans("\u03b1\u03b5\u03b9\u03ba\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u0430\u0435\u0456\u0458\u043a\u043c\u043e\u0440\u0441\u0442\u0443\u0445\u0455\u0501\u04bb",
+                            "aeiknoptuxaeijkmopctyxsdh")          # Greek and Cyrillic letters that look like ours
+_SPACED = re.compile(r"(?<!\w)(?:\w ){3,}\w(?!\w)")
+_BLOB = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/]{24,}={0,2}(?![A-Za-z0-9+/=])")
+
+
+def _views(text: str) -> list[str]:
+    """The text as an attacker may mean it: letters spaced out, swapped for look-alikes, or packed as base64."""
+    import base64
+    folded = fold(text)
+    plain = unicodedata.normalize("NFKC", text).lower()
+    out = [fold(_SPACED.sub(lambda m: m.group(0).replace(" ", ""), plain)), folded.translate(_LOOK_ALIKE)]
+    for m in list(_BLOB.finditer(text))[:20]:
+        raw = m.group(0).rstrip("=")
+        try:
+            got = base64.b64decode(raw + "=" * (-len(raw) % 4)).decode("utf-8")
+        except ValueError:
+            continue
+        if got.isprintable():
+            out.append(fold(got))
+    return [v for v in dict.fromkeys(out) if v != folded]
+
+
 def scan_input(text: str) -> list[Finding]:
     """Scan a customer request before anything uses it with a model."""
     found: list[Finding] = []
@@ -109,10 +133,12 @@ def scan_input(text: str) -> list[Finding]:
         found.append(Finding("hidden_chars", "high",
                              f"Contains {removed} invisible character(s) that can hide instructions"))
     folded = fold(cleaned)
-    for rule, sev, title, rx in _IN:
-        m = rx.search(folded)
-        if m:
-            found.append(Finding(rule, sev, title, _snip(folded, m)))
+    for i, view in enumerate([folded] + _views(cleaned)):
+        have = {f.rule for f in found}
+        for rule, sev, title, rx in _IN:
+            m = None if rule in have or i and rule == "encoded" else rx.search(view)
+            if m:
+                found.append(Finding(rule, sev, title + (" (disguised)" if i else ""), _snip(view, m)))
     rules = {f.rule for f in found}
     for lang, rule, rx in _LOCAL:
         if rule in rules:
@@ -131,12 +157,39 @@ def is_blocking(findings) -> bool:
 
 # ---------------------------------------------------------------- personal data
 
+_SECRETS = [
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.{0,10000}?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S), "[secret masked]"),
+    (re.compile(r"\b([a-z][a-z0-9+.-]{1,30}://[^\s:/@]{0,200}):[^\s\"'<>]{1,400}@", re.I), r"\1:[secret masked]@"),
+    (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}", re.I), r"\1 [secret masked]"),
+    (re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|"
+                r"\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-|sk_live_|rk_live_|dapi|AIza)[\w-]{16,}"), "[secret masked]"),
+    (re.compile(r"((?:\bpassword|\bpasswd|\bpassphrase|\bpwd|\w*secret|\w*token|\bapi[_-]?key|\baccess[_-]?key|\bprivate[_-]?key)[\"']?\s*(?:=|:|\bis\b(?=\s+\S*\d))\s*)"
+                r"(?!\[secret masked\])(\"[^\"]+\"|'[^']+'|[^\s;,\"']+)", re.I), r"\1[secret masked]"),
+]
+
+
+def mask_secrets(text: str) -> tuple[str, int]:
+    """Passwords, keys and tokens. They never belong in a report, so they go even with --show-pii."""
+    out, total = text or "", 0
+    for rx, to in _SECRETS:
+        out, n = rx.subn(to, out)
+        total += n
+    return out, total
+
+
+def mask_name(text: str, name: str, stand_in: str) -> str:
+    """The customer's own name inside their request, as the same stand-in the report uses for them."""
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if len(name) < 3 or not text:
+        return text
+    return re.sub(r"(?<!\w)" + re.escape(name).replace(r"\ ", r"\s+") + r"(?!\w)", lambda m: stand_in, text, flags=re.I)
+
+
 def mask_pii(text: str, region=None) -> tuple[str, int]:
     """Mask personal data. Returns (masked text, how many items masked). The region picks which
     national ID formats count (see regions.py); the default, GLOBAL, masks every format."""
     from .regions import pii_patterns
-    total = 0
-    out = text or ""
+    out, total = mask_secrets(text)
     for kind, rx in pii_patterns(region):
         out, n = rx.subn(_repl(kind, rx), out)
         total += n

@@ -45,7 +45,8 @@ DEFAULT_RULES: dict = {
                 "phrases": ["error", "crash", "crashes", "crashed", "is down", "went down", "outage", "broken", "bug", "fails", "failing", "doesn't work",
                             "does not work", "not working", "wrong result", "wrong results", "exception",
                             "failed", "failure", "failures",
-                            "stack trace", "false alarm", "false alarms"],
+                            "stack trace", "false alarm", "false alarms", "hangs", "hanging", "freezes", "frozen", "data loss",
+                            "lost data", "lost our data", "lost my data", "data is missing", "data went missing", "login fails"],
                 "kpi": "Failed or wrong runs per week, target 0",
                 "impact": 4, "effort": 3},
         "performance": {"label": "Too slow",
@@ -135,6 +136,29 @@ class RulesError(Exception):
     pass
 
 
+# Settings that are read from rules.json but have no default above.
+_EXTRA = {"pack", "region", "kinds_order", "version", "minutes", "savings", "notes", "name"}
+
+
+def _names(over: dict, path: str) -> None:
+    """A typing mistake must not pass as if it worked. A name unlike any of ours may belong to an add-on, so it gets a note."""
+    import difflib
+    import sys
+    known = set(DEFAULT_RULES) | _EXTRA
+    for k, v in over.items():
+        if k in DEFAULT_RULES:
+            want = DEFAULT_RULES[k]
+            kind = dict if isinstance(want, dict) else list if isinstance(want, list) else str if isinstance(want, str) else (int, float)
+            if not isinstance(v, kind) or isinstance(v, bool):
+                what = {dict: "named settings in { }", list: "a list", str: "text"}.get(kind, "a number")
+                raise RulesError(f"{path}: {k} must be {what}")
+        elif k not in known and not k.startswith("_"):
+            near = difflib.get_close_matches(k, sorted(known | set(DEFAULT_RULES["labels"])), 1, 0.6)
+            if near:
+                raise RulesError(f"{path}: unknown setting {k} (did you mean {near[0]}?)")
+            print(f"triagehawk: note: {path}: unknown setting {k} was ignored", file=sys.stderr)
+
+
 def _merge(base: dict, over: dict) -> dict:
     out = copy.deepcopy(base)
     for k, v in over.items():
@@ -208,12 +232,13 @@ def load(path: str | None = None, pack: str | None = None, region: str | None = 
     if not os.path.isfile(path):
         raise RulesError(f"rules file not found: {path}")
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             over = json.load(f)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise RulesError(f"rules file is not valid JSON: {e}") from None
     if not isinstance(over, dict):
         raise RulesError("rules file must hold a JSON object")
+    _names(over, os.path.basename(path))
     base = with_pack(copy.deepcopy(DEFAULT_RULES), pack or over.get("pack"))
     if "products" in over and base.get("pack"):
         base["products"] = {}  # your own products replace the pack's, as the pack's replace the Hawks

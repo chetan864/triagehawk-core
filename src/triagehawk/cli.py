@@ -359,3 +359,11 @@ def main(argv=None) -> int:
             addons_mod.AddonError) as e:
         print(f"triagehawk: {e}", file=sys.stderr)
         return 4
+    except OSError as e:
+        print(f"triagehawk: {e.strerror or e}: {e.filename or ''}".rstrip(": "), file=sys.stderr)
+        return 4
+    except Exception as e:  # noqa: BLE001  a customer gets one line, not a page of code
+        if os.environ.get("TRIAGEHAWK_DEBUG"):
+            raise
+        print(f"triagehawk: {type(e).__name__}: {e}. Set TRIAGEHAWK_DEBUG=1 to see where", file=sys.stderr)
+        return 4

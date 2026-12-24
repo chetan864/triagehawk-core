@@ -55,7 +55,32 @@ class Request:
 
 
 def _norm_keys(row: dict) -> dict:
-    return {str(k).strip().lower(): ("" if v is None else v) for k, v in row.items() if k is not None}
+    # half an emoji (text cut in the middle by another program) can't be written to a file, so it becomes a "?"
+    def whole(v):
+        return v.encode("utf-8", "replace").decode("utf-8") if isinstance(v, str) else v
+    return {whole(str(k)).strip().lower(): ("" if v is None else whole(v if isinstance(v, (str, int, float, bool)) else str(v)))
+            for k, v in row.items() if k is not None}
+
+
+def _encoding(path: str) -> str:
+    """How the file was saved. Excel's plain "CSV" is Windows-1252 and its "Unicode Text" is UTF-16."""
+    import codecs
+    dec = codecs.getincrementaldecoder("utf-8")()
+    with open(path, "rb") as f:
+        block = f.read(1 << 20)
+        if block[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            return "utf-16"
+        try:
+            while block:
+                dec.decode(block)
+                block = f.read(1 << 20)
+            dec.decode(b"", True)
+        except UnicodeDecodeError:
+            import sys
+            print("triagehawk: note: this file isn't UTF-8, so it was read as Windows-1252. If a letter looks wrong, save it as "
+                  "'CSV UTF-8'", file=sys.stderr)
+            return "cp1252"
+    return "utf-8-sig"
 
 
 def _from_row(row: dict, n: int) -> Request | None:
@@ -92,7 +117,9 @@ def _from_row(row: dict, n: int) -> Request | None:
 def _rows(fh, fmt: str):
     """(row, line) pairs from an open CSV or JSONL file, one at a time."""
     if fmt == "csv":
-        reader = csv.DictReader(fh)
+        head = fh.readline()
+        fh.seek(0)
+        reader = csv.DictReader(fh, delimiter="\t" if "\t" in head and "," not in head else ",")
         for r in reader:
             yield r, reader.line_num
     else:
@@ -101,7 +128,7 @@ def _rows(fh, fmt: str):
                 continue
             try:
                 obj = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 raise IntakeError(f"line {i} is not valid JSON") from None
             if isinstance(obj, dict):
                 yield obj, i
@@ -130,7 +157,7 @@ def parse(text: str, fmt: str) -> list[Request]:
         raise IntakeError(f"unknown format {fmt!r}; use .csv, .json or .jsonl")
     try:
         data = json.loads(text)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         raise IntakeError(f"not valid JSON: {e}") from None
     if isinstance(data, dict):
         data = data.get("requests", [])
@@ -148,13 +175,13 @@ def load(path: str) -> list[Request]:
     if fmt in ("csv", "jsonl"):
         if size > MAX_STREAM_BYTES:
             raise IntakeError("file is larger than 2 GB; split it")
-        with open(path, encoding="utf-8-sig") as f:
+        with open(path, encoding=_encoding(path), errors="replace", newline="") as f:
             reqs = _collect(_rows(f, fmt))
     elif fmt == "json":
         if size > MAX_FILE_BYTES:
             raise IntakeError("JSON file is larger than 20 MB; save it as JSONL (one request per line) "
                               "to read up to 2 GB, or split it")
-        with open(path, encoding="utf-8-sig") as f:
+        with open(path, encoding=_encoding(path), errors="replace", newline="") as f:
             text = f.read()
         reqs = parse(text, fmt)
     else:
