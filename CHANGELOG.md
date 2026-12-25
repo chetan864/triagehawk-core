@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4 (2026-12-25)
+
+- **Toil and one-way doors**: each request shows the Google SRE signs of toil (0 to 6, with "automate it away" at 4+)
+  and whether the decision is hard to undo (Amazon's one-way and two-way doors). Suggestions only; the rank is unchanged.
+
 ## 0.7.2 (2026-12-24)
 
 - **Private HTTP API**: `triagehawk api` lets your own systems use TriageHawk. It listens only on this computer unless you choose
