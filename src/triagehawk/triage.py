@@ -92,6 +92,8 @@ class Triaged:
     group: str = ""                                # id of the first request in its same-ask group
     group_size: int = 1                           # requests in its same-ask group, itself included
     same_as_more: int = 0                         # same-ask ids left out of same_as (very big groups)
+    toil: dict = field(default_factory=dict)      # Google SRE toil signs (lenses.py); a suggestion only
+    door: dict = field(default_factory=dict)      # Amazon one-way / two-way door (lenses.py); a suggestion only
 
     def to_dict(self):
         return asdict(self)
@@ -546,8 +548,11 @@ def score(t: Triaged, rules: dict) -> None:
 def triage_all(requests: list[Request], rules: dict) -> list[Triaged]:
     items = [triage_one(r, rules) for r in requests]
     group_same_asks(items, float(rules.get("same_ask", 0.45)))
+    from . import lenses
     for t in items:
         score(t, rules)
+        if t.route not in ("review", "skip"):
+            lenses.apply(t)
     return rank(items)
 
 
@@ -589,4 +594,6 @@ def summary(items: list[Triaged]) -> dict:
         "low_confidence": sum(1 for t in items if t.confidence == "low"),
         "experts": sum(1 for t in items if t.route == "experts"),
         "unique_asks": len({group_key(t) for t in items}),
+        "toil": sum(1 for t in items if (t.toil or {}).get("verdict") == "toil"),
+        "one_way_doors": sum(1 for t in items if (t.door or {}).get("door") == "one-way"),
     }

@@ -174,13 +174,22 @@ def text_summary(items, top: int = 10) -> str:
              f"talk to users {s['routes']['users']})",
              f"  P1 {s['labels']['P1']}  P2 {s['labels']['P2']}  P3 {s['labels']['P3']}"
              + (f"   security flags {s['flagged']} (held for a person {s['routes'].get('review', 0)})"
-                if s["flagged"] else ""), "",
+                if s["flagged"] else ""),
+             f"  toil to automate away {s.get('toil', 0)}   one-way doors (hard to undo, decide carefully) "
+             f"{s.get('one_way_doors', 0)}", "",
              f"Top {min(top, len(items))}:"]
     for t in items[:top]:
         more = f"  (+{t.demand - 1} same ask)" if t.demand > 1 else ""
         flag = "  [security flag]" if t.security else ""
         lines.append(f" {t.rank:>2}. {t.label} {t.score:>5}  {t.product:<10} {t.route:<9} {t.problem[:70]}{more}{flag}")
         lines.append(f"      KPI: {t.kpi}" + (f" (now: {t.baseline})" if t.baseline else ""))
+        tags = []
+        if (t.toil or {}).get("verdict") == "toil":
+            tags.append(f"toil {t.toil['score']}/6: automate it away")
+        if (t.door or {}).get("door") == "one-way":
+            tags.append(f"one-way door ({t.door['why']})")
+        if tags:
+            lines.append("      " + "; ".join(tags))
     return "\n".join(lines)
 
 

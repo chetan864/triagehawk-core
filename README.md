@@ -127,6 +127,21 @@ triagehawk ask "what should we build next?"           # rules answer from the la
 Change any rule with `--rules rules.json`: your file is merged on top of the defaults
 (`triagehawk rules` prints them). Add your own product, for example `{"products": {"GstHawk": ["gstr-2b"]}}`.
 
+## Toil and one-way doors
+
+Two questions big teams ask before they act on a request. Both are shown next to each request and
+neither changes its rank:
+
+- **Is it toil?** Google SRE teams call work toil when it's manual, repetitive, automatable,
+  tactical, leaves nothing lasting and grows with use. TriageHawk counts the signs (0 to 6). At 4
+  or more it suggests automating the work away instead of doing it by hand again.
+- **Can it be undone?** Amazon splits decisions into two-way doors (easy to reverse: decide fast)
+  and one-way doors (deleting data, prices, contracts, legal, audit or security: decide carefully,
+  with a second reviewer). TriageHawk names the words that made it one-way.
+
+They're in triage.json as `toil` and `door`, and counted at the top of the terminal summary.
+No AI is called for either.
+
 ## AI: off unless you ask
 
 Rules run fully offline. `--ai ai.json` lets a model help with requests the rules could not
