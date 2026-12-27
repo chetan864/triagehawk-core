@@ -12,6 +12,7 @@ import os
 import sys
 
 from . import __version__, alerts, ask as ask_mod, assist, plugins, providers, regions, retention, rules as rules_mod
+from . import feedback
 from . import addons as addons_mod
 from .addons import ai_priority as ai_priority_mod, intake as addon_intake
 from .demo import write_research_sample, write_sample
@@ -206,7 +207,7 @@ def _intake(a) -> int:
     return 0
 
 
-def main(argv=None) -> int:
+def _main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="triagehawk",
                                 description="TriageHawk, the Cursor for product managers: every request gets a problem, a KPI "
                                             "and a priority, so the team knows what to build next.")
@@ -367,3 +368,9 @@ def main(argv=None) -> int:
             raise
         print(f"triagehawk: {type(e).__name__}: {e}. Set TRIAGEHAWK_DEBUG=1 to see where", file=sys.stderr)
         return 4
+
+
+def main(argv=None):
+    code = _main(argv)
+    feedback.after_run(argv, code)   # one feedback line for a person at a terminal; sends nothing
+    return code

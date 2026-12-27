@@ -354,3 +354,11 @@ to send masked facts to a cloud model.
 
 ---
 TriageHawk isn't affiliated with Cursor.
+
+## Feedback
+
+After a normal run at a terminal, TriageHawk prints one line on stderr with a link to
+[its GitHub issues page](https://github.com/chetan864/triagehawk-core/issues), where you can say what worked, what broke
+or what you'd want next. That's all it does: it makes no network call and sends nothing. The line stays off with
+`--json` or `--quiet`, in CI, and when output goes to a file or pipe. To turn it off, set `TRIAGEHAWK_NO_FEEDBACK=1`
+(or `HAWK_NO_FEEDBACK=1` for every Hawk tool).

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.5 (2026-12-27)
+
+- **Feedback line**: after a normal run at a terminal, one line on stderr links to the GitHub issues page so you can
+  say what worked, broke or is missing. Nothing is sent and nothing is collected. It stays off with `--json` or
+  `--quiet`, in CI, when output isn't a terminal, and when `TRIAGEHAWK_NO_FEEDBACK=1` (or `HAWK_NO_FEEDBACK=1`) is set.
+
 ## 0.7.4 (2026-12-25)
 
 - **Toil and one-way doors**: each request shows the Google SRE signs of toil (0 to 6, with "automate it away" at 4+)
